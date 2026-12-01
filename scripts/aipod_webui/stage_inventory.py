@@ -118,6 +118,7 @@ DEFAULT_ORGANIZATION = {"organization": "default", "resource_group": "default"}
 CIMC_PASSWORD_MIN = 8
 HGX_PASSWORD_MIN = 8
 FI_PASSWORD_MIN = 8
+FACTORY_PASSWORD_MIN = 12  # Cisco CIMC strong password policy requirement
 
 
 def organizations(state: dict | None = None) -> list[dict]:
