@@ -1,0 +1,26 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.56 - CIMC Password Validation & Multi-User Support
+
+major_changes:
+  - Added comprehensive CIMC/BMC password validation module that enforces Cisco-compliant security policies (8-20 character minimum/maximum, 3 of 4 character categories, no username in password)
+  - Added bulk factory default password flag feature to the web UI Targets page - select multiple CIMC/BMC devices at once to mark for initial password change
+  - Integrated multi-user local account management for CIMC/BMC systems via Redfish API
+  - Integrated OIDC (OpenID Connect) support for corporate sign-in on CIMC/BMC systems
+  - Added password change functionality for CIMC/BMC local users
+
+minor_changes:
+  - Fixed password validation in set_initial_password.py to match actual CIMC requirements (minimum 8 characters instead of 12)
+  - Updated stage inventory constants to reflect correct password minimum lengths for different device types
+  - Added new Ansible module cimc_local_user for managing CIMC user accounts and OIDC configuration
+  - Enhanced web UI custom_pages.py with bulk password flag selection dialog
+
+deprecated_features:
+  - The hardcoded 12-character minimum password requirement for factory default passwords is deprecated; use the new validation module with 8-character CIMC standard
+
+security_fixes:
+  - Improved password validation to prevent common security issues and enforce defense-in-depth
+
+known_issues:
+  - OIDC configuration endpoints may vary by CIMC firmware version; verify compatibility with your environment
+

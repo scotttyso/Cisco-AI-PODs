@@ -115,8 +115,9 @@ CIMC_PASSWORD_REF = "UCS_CIMC_PASSWORD"
 # HGX nodes (C880A / C885A) use a separate BMC workflow and password, entered on the HGX page.
 HGX_PASSWORD_REF = "HGX_BMC_PASSWORD"
 DEFAULT_ORGANIZATION = {"organization": "default", "resource_group": "default"}
-FACTORY_PASSWORD_MIN = 12
-UCS_PASSWORD_MIN = 8
+CIMC_PASSWORD_MIN = 8
+HGX_PASSWORD_MIN = 8
+FI_PASSWORD_MIN = 8
 
 
 def organizations(state: dict | None = None) -> list[dict]:

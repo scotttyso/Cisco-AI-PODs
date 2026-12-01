@@ -361,8 +361,8 @@ def registration_form(handle) -> None:
             fi_user.on("blur", lambda: persist(message=""))
             cimc_user.on("blur", lambda: persist(message=""))
         CredentialsPanel(context, lambda: [
-            secret(si.vault_key(si.FI_PASSWORD_REF), "Fabric Interconnect password", min_length=si.UCS_PASSWORD_MIN),
-            secret(si.vault_key(si.CIMC_PASSWORD_REF), "CIMC / BMC password", min_length=si.UCS_PASSWORD_MIN,
+            secret(si.vault_key(si.FI_PASSWORD_REF), "Fabric Interconnect password", min_length=si.FI_PASSWORD_MIN),
+            secret(si.vault_key(si.CIMC_PASSWORD_REF), "CIMC / BMC password", min_length=si.CIMC_PASSWORD_MIN,
                    help="Targets marked factory default are logged into with password 'password' and changed to this.")],
             title="Default passwords", embedded=True, on_change=handle.refresh_credentials)
 
@@ -481,14 +481,50 @@ def registration_form(handle) -> None:
                          "server, or HGX node role.").classes("text-warning")
 
         target_table()
+
+        def set_factory_default_bulk() -> None:
+            redfish_targets = [item for item in model["targets"] if item.get("role") in si.REDFISH_ROLES]
+            if not redfish_targets:
+                ui.notify("No Redfish targets (UCS servers or HGX nodes) available", type="info")
+                return
+
+            with ui.dialog() as dialog, ui.card().style("min-width:640px"):
+                ui.label("Set Factory Default Password").classes("text-lg font-medium")
+                ui.label(f"Select targets to mark with factory default password ({len(redfish_targets)} available):").classes("text-sm")
+
+                selected = {}
+                with ui.scroll_area().classes("w-full h-64 border"):
+                    for target in redfish_targets:
+                        checkbox = ui.checkbox(f"{target['hostname']} ({target['role']})", value=False)
+                        selected[target["id"]] = checkbox
+
+                def apply() -> None:
+                    count = 0
+                    for target in model["targets"]:
+                        if target["id"] in selected and selected[target["id"]].value:
+                            target["factory_default"] = True
+                            count += 1
+                    if count > 0:
+                        persist(f"Marked {count} target{'s' if count != 1 else ''} as factory default")
+                        target_table.refresh()
+                        dialog.close()
+                    else:
+                        ui.notify("No targets selected", type="warning")
+
+                with ui.row().classes("w-full justify-end"):
+                    ui.button("Cancel", on_click=dialog.close).props("flat")
+                    ui.button("Apply", icon="check", on_click=apply)
+            dialog.open()
+
         with ui.row().classes("w-full gap-2"):
             ui.button("Add target", icon="add", on_click=lambda: edit(None))
             ui.button("Add missing from inventory", icon="playlist_add", on_click=add_missing).props("outline")
+            ui.button("Set factory default", icon="security", on_click=set_factory_default_bulk).props("outline")
 
         def override_fields() -> list:
             return [secret(si.vault_key(si.target_pass_ref(item)), f"{item['hostname']} password",
-                           min_length=si.FACTORY_PASSWORD_MIN if item.get("role") == "hgx-node"
-                           else si.UCS_PASSWORD_MIN) for item in model["targets"] if item.get("override")]
+                           min_length=si.CIMC_PASSWORD_MIN if item.get("role") == "hgx-node"
+                           else si.CIMC_PASSWORD_MIN) for item in model["targets"] if item.get("override")]
 
         overrides = CredentialsPanel(context, override_fields, title="Target password overrides", embedded=True,
                                      on_change=handle.refresh_credentials)

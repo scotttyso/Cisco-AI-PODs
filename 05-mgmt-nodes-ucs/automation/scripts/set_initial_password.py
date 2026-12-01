@@ -16,9 +16,9 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from shared.lib.redfish import Redfish, RedfishError, endpoints, password  # noqa: E402
+from shared.lib.password_validation import validate_cimc_password, CIMCPasswordError  # noqa: E402
 
 FACTORY_PASSWORD = "password"
-MIN_LENGTH = 12
 REDFISH_ROLES = ("ucs-server", "hgx-node")
 
 
@@ -36,8 +36,10 @@ def change(name: str, ucs: dict, apply: bool) -> str:
         return "skip: not marked factory default"
     address, user = cimc.get("dhcp_ip") or cimc.get("ip"), cimc.get("user", "admin")
     new = password(ucs)
-    if len(new) < MIN_LENGTH:
-        return f"failed: the vault password is shorter than {MIN_LENGTH} characters"
+    try:
+        validate_cimc_password(new, username=user)
+    except CIMCPasswordError as e:
+        return f"failed: {e}"
     if accepts(address, user, new):
         return "ok: already uses the vault password"
     client = Redfish(address, user, FACTORY_PASSWORD)
