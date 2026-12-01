@@ -8,19 +8,28 @@ major_changes:
   - Integrated multi-user local account management for CIMC/BMC systems via Redfish API
   - Integrated OIDC (OpenID Connect) support for corporate sign-in on CIMC/BMC systems
   - Added password change functionality for CIMC/BMC local users
+  - Automation Appliance upgraded to v1.0.2 with HTTP/HTTPS proxy support for internet-restricted environments
 
 minor_changes:
   - Fixed password validation in set_initial_password.py to match actual CIMC requirements (minimum 8 characters instead of 12)
   - Updated stage inventory constants to reflect correct password minimum lengths for different device types
   - Added new Ansible module cimc_local_user for managing CIMC user accounts and OIDC configuration
   - Enhanced web UI custom_pages.py with bulk password flag selection dialog
+  - Automation Appliance proxy configuration persists through aipod-config and aipod-update scripts
+  - Proxy settings applied to dnf, git, pip, ansible-galaxy, and UI update checks
+  - NO_PROXY automatically includes localhost, localhost IP, appliance hostname and IP
+  - Added clone-rbac.yaml for OpenShift DataVolume clone permissions across namespaces
+  - Enhanced OpenShift deployment documentation with proxy configuration steps
+  - Added test_appliance_config.py for proxy configuration testing
 
 deprecated_features:
   - The hardcoded 12-character minimum password requirement for factory default passwords is deprecated; use the new validation module with 8-character CIMC standard
 
 security_fixes:
   - Improved password validation to prevent common security issues and enforce defense-in-depth
+  - Proxy credentials in aipod-config stored securely (must use limited-rights proxy account)
 
 known_issues:
   - OIDC configuration endpoints may vary by CIMC firmware version; verify compatibility with your environment
+  - Appliance proxy file ownership (root-only) required for security; non-root modifications rejected
 
