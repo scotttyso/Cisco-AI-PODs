@@ -251,6 +251,19 @@ class UpdaterTests(unittest.TestCase):
         with patch.object(updater.os, "geteuid", return_value=1000), patch("sys.stderr", io.StringIO()):
             self.assertEqual(updater.main(["--version", "v1.2.3"]), 1)
 
+    def test_load_proxy_environment_reads_root_owned_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            proxy = Path(folder, "proxy.env")
+            proxy.write_text("HTTPS_proxy=http://proxy.example.com:3128\nNO_PROXY=localhost\nPATH=/evil\n")
+            with patch.object(updater, "PROXY_ENV", proxy), patch.dict(updater.os.environ, {}, clear=True):
+                with patch.object(Path, "lstat", return_value=type("Info", (), {"st_uid": 0, "st_mode": 0o100644})()):
+                    updater.load_proxy_environment()
+                self.assertEqual(updater.os.environ, {"HTTPS_proxy": "http://proxy.example.com:3128",
+                                                      "NO_PROXY": "localhost"})
+                with patch.object(Path, "lstat", return_value=type("Info", (), {"st_uid": 1000, "st_mode": 0o100644})()):
+                    with self.assertRaises(ValueError):
+                        updater.load_proxy_environment()
+
 
 if __name__ == "__main__":
     unittest.main()

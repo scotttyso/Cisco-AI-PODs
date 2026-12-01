@@ -98,7 +98,7 @@ def run(command: list[str], environment: dict[str, str]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default="1.0.1", help="appliance version (default: %(default)s)")
+    parser.add_argument("--version", default="1.0.2", help="appliance version (default: %(default)s)")
     parser.add_argument("--vault-file", type=Path, default=DEFAULT_VAULT_FILE)
     parser.add_argument("--vault-password-file", type=Path, default=DEFAULT_VAULT_PASSWORD_FILE)
     arguments = parser.parse_args()

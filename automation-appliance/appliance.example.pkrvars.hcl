@@ -25,6 +25,6 @@ iso_paths = ["[datastore1] iso/Rocky-10.2-x86_64-dvd1.iso"]
 # build_gateway     = "192.0.2.1"
 # build_dns_servers = ["192.0.2.53"]
 
-appliance_version = "1.0.0"
+appliance_version = "1.0.2"
 repo_url          = "https://github.com/scotttyso/Cisco-AI-PODs.git"
 repo_branch       = "main"

@@ -25,12 +25,19 @@ TLS_CERT = Path("/etc/pki/nginx/automation-ui.crt")
 TLS_KEY = Path("/etc/pki/nginx/private/automation-ui.key")
 TLS_MARKER = Path("/etc/pki/nginx/.aipod-self-signed")
 CHRONY_CONF = Path("/etc/chrony.conf")
+DNF_CONF = Path("/etc/dnf/dnf.conf")
+PROXY_ENV = STATE_DIR / "proxy.env"
+PROXY_PROFILE = Path("/etc/profile.d/aipod-proxy.sh")
+PROXY_DROPIN = Path("/etc/systemd/system/automation-ui.service.d/aipod-proxy.conf")
 CONNECTION = "aipod-primary"
 OVF_NS = "{http://schemas.dmtf.org/ovf/environment/1}"
 KEYS = ("HOSTNAME", "DOMAIN", "IP_SOURCE", "IP_ADDRESS", "PREFIX", "GATEWAY", "DNS_SERVERS",
-        "DNS_SEARCH", "NTP_SERVERS", "TIMEZONE", "ADMIN_PASSWORD", "UI_ADMIN_USER", "UI_ADMIN_PASSWORD")
+        "DNS_SEARCH", "NTP_SERVERS", "TIMEZONE", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ADMIN_PASSWORD",
+        "UI_ADMIN_USER", "UI_ADMIN_PASSWORD")
 SECRETS = {"ADMIN_PASSWORD", "UI_ADMIN_PASSWORD"}
 LABEL = re.compile(r"(?!-)[A-Za-z0-9-]{1,63}(?<!-)")
+PROXY_URL = re.compile(r"https?://([^\s'\"\\`/?#]+@)?([A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(:\d{1,5})?/?")
+NO_PROXY_ENTRY = re.compile(r"[A-Za-z0-9._*:/\[\]-]+")
 MIN_PASSWORD = 12
 
 
@@ -129,6 +136,8 @@ def validate(values):
     if config["timezone"] and (".." in config["timezone"] or not zone.is_file()):
         raise ValueError(f"unknown timezone {config['timezone']!r}")
 
+    config["proxy"] = validate_proxy(values)
+
     config["ui_user"] = values.get("UI_ADMIN_USER") or "admin"
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", config["ui_user"]):
         raise ValueError("UI_ADMIN_USER may only contain letters, numbers, underscores or hyphens")
@@ -138,6 +147,30 @@ def validate(values):
             raise ValueError(f"{key} must be a single line of at least {MIN_PASSWORD} characters")
         config[key.lower()] = secret
     return config
+
+
+def validate_proxy(values):
+    """Return None (leave unchanged), {} (remove the proxy) or the validated proxy settings."""
+    http, https = values.get("HTTP_PROXY", ""), values.get("HTTPS_PROXY", "")
+    extra = split_list(values.get("NO_PROXY"))
+    if extra and not (http or https):
+        current = read_env(PROXY_ENV)
+        http, https = current.get("HTTP_PROXY", ""), current.get("HTTPS_PROXY", "")
+    if not (http or https):
+        return None
+    if "none" in (http.lower(), https.lower()):
+        if (http or https).lower() != (https or http).lower():
+            raise ValueError("HTTP_PROXY/HTTPS_PROXY 'none' cannot be combined with a proxy URL")
+        return {}
+    for key, url in (("HTTP_PROXY", http), ("HTTPS_PROXY", https)):
+        if url and not PROXY_URL.fullmatch(url):
+            raise ValueError(f"{key} must be http://[user:password@]host[:port] (encode special characters in "
+                             "credentials as %XX)")
+    for entry in extra:
+        if not NO_PROXY_ENTRY.fullmatch(entry):
+            raise ValueError(f"invalid NO_PROXY entry {entry!r}")
+    # A single proxy URL serves both schemes.
+    return {"http": (http or https).rstrip("/"), "https": (https or http).rstrip("/"), "no": extra}
 
 
 def primary_device():
@@ -174,6 +207,57 @@ def configure_hosts(config):
         short = config["fqdn"].split(".")[0]
         lines.append(f"{config['interface'].ip} {config['fqdn']} {short} # aipod")
     hosts.write_text("\n".join(lines) + "\n")
+
+
+def write_file(path, text, mode):
+    """Write a managed file; return True when its content changed."""
+    if path.is_file() and path.read_text() == text:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(mode)
+    subprocess.run(["restorecon", str(path)], check=False, capture_output=True)
+    return True
+
+
+def set_dnf_proxy(url):
+    if not url and not DNF_CONF.is_file():
+        return False
+    lines = DNF_CONF.read_text().splitlines() if DNF_CONF.is_file() else []
+    lines = [line for line in lines if not re.match(r"\s*proxy\s*=", line)]
+    if url:
+        if "[main]" not in (line.strip() for line in lines):
+            lines.insert(0, "[main]")
+        lines.insert([line.strip() for line in lines].index("[main]") + 1, f"proxy={url}")
+    return write_file(DNF_CONF, "\n".join(lines) + "\n", 0o644)
+
+
+def configure_proxy(config):
+    """Apply the proxy to login shells, dnf, and automation-ui.service (git, pip, ansible, updates)."""
+    proxy = config["proxy"]
+    if proxy is None:
+        return
+    changed = False
+    if not proxy:
+        for path in (PROXY_ENV, PROXY_PROFILE, PROXY_DROPIN):
+            changed |= path.is_file()
+            path.unlink(missing_ok=True)
+        changed |= set_dnf_proxy(None)
+    else:
+        local = ["localhost", "127.0.0.1", "::1", config["fqdn"], config["fqdn"].split(".")[0]]
+        if config["ip_source"] == "STATIC":
+            local.append(str(config["interface"].ip))
+        no_proxy = ",".join(dict.fromkeys([*proxy["no"], *(name for name in local if name)]))
+        variables = {"http_proxy": proxy["http"], "https_proxy": proxy["https"], "no_proxy": no_proxy}
+        pairs = [(name, value) for lower, value in variables.items() for name in (lower.upper(), lower)]
+        changed |= write_file(PROXY_ENV, "".join(f"{name}={value}\n" for name, value in pairs), 0o644)
+        changed |= write_file(PROXY_PROFILE, "# Managed by aipod-config\n"
+                              + "".join(f"export {name}={shlex.quote(value)}\n" for name, value in pairs), 0o644)
+        changed |= write_file(PROXY_DROPIN, f"[Service]\nEnvironmentFile=-{PROXY_ENV}\n", 0o644)
+        changed |= set_dnf_proxy(proxy["https"])
+    if changed:
+        run("systemctl", "daemon-reload")
+        run("systemctl", "try-restart", "automation-ui.service")
 
 
 def configure_ntp(servers):
@@ -221,6 +305,7 @@ def apply(config, build):
         run("hostnamectl", "set-hostname", config["fqdn"])
     configure_network(config)
     configure_hosts(config)
+    configure_proxy(config)
     if config["ntp"]:
         configure_ntp(config["ntp"])
     if config["timezone"]:
@@ -266,6 +351,16 @@ def prompt(values):
     ask("DNS_SEARCH", "DNS search domains (comma separated, default domain name)")
     ask("NTP_SERVERS", "NTP servers (comma separated)")
     ask("TIMEZONE", "Timezone (for example America/New_York)")
+    current = read_env(PROXY_ENV)
+    for key in ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"):
+        if current.get(key):
+            values.setdefault(key, current[key])
+    ask("HTTP_PROXY", "HTTP proxy URL (for example http://proxy.example.com:3128; 'none' removes the proxy)")
+    if values.get("HTTP_PROXY", "").lower() == "none":
+        values["HTTPS_PROXY"] = "none"
+    else:
+        ask("HTTPS_PROXY", "HTTPS proxy URL (blank to use the HTTP proxy)")
+        ask("NO_PROXY", "Hosts that bypass the proxy (comma separated hosts, domains such as .example.com, or CIDRs)")
     ask_secret("ADMIN_PASSWORD", "New OS administrator password")
     ask("UI_ADMIN_USER", "Automation UI admin username (default admin)")
     ask_secret("UI_ADMIN_PASSWORD", "Automation UI admin password")

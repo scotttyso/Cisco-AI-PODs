@@ -61,7 +61,7 @@ Then run the launcher, which decrypts the vault in memory, derives
 validation, and build:
 
 ```bash
-python3 scripts/build_appliance.py --version 1.0.1
+python3 scripts/build_appliance.py --version 1.0.2
 ```
 
 The vault password file must have mode `0600`. The launcher also accepts
@@ -107,8 +107,23 @@ The image includes `/usr/local/sbin` in sudo's `secure_path` through `/etc/sudoe
 | `IP_ADDRESS`, `PREFIX`, `GATEWAY` | `guestinfo.ip_address`, `.prefix`, `.gateway` | Required for `STATIC` |
 | `DNS_SERVERS`, `DNS_SEARCH` | `guestinfo.dns_servers`, `.dns_search` | Comma separated |
 | `NTP_SERVERS`, `TIMEZONE` | `guestinfo.ntp_servers`, `.timezone` | Chrony servers, IANA zone |
+| `HTTP_PROXY`, `HTTPS_PROXY` | `guestinfo.http_proxy`, `.https_proxy` | Optional outbound proxy, for example `http://proxy.example.com:3128`; one value serves both. `none` removes it |
+| `NO_PROXY` | `guestinfo.no_proxy` | Hosts, domains (`.example.com`), or CIDRs that bypass the proxy |
 | `ADMIN_PASSWORD` | `guestinfo.admin_password` | OS admin password, 12+ characters |
 | `UI_ADMIN_USER`, `UI_ADMIN_PASSWORD` | `guestinfo.ui_admin_user`, `.ui_admin_password` | Creates the NiceGUI login |
+
+### Proxy
+
+When the appliance reaches the internet through a proxy, set `HTTP_PROXY` (and `HTTPS_PROXY` if it differs) and list internal hosts in `NO_PROXY`. `aipod-config` then applies the proxy to:
+
+- `proxy=` in `/etc/dnf/dnf.conf` (replacing an existing `proxy=` line), so `dnf` works.
+- `/etc/aipod/proxy.env`, loaded by `automation-ui.service` (through a systemd drop-in), so playbooks, `git`, `pip`, `ansible-galaxy`, and the UI's update check use it.
+- `/etc/profile.d/aipod-proxy.sh`, for new login shells.
+- `aipod-update`, which reads `proxy.env` itself so updates work when started from the UI or with `sudo`.
+
+`NO_PROXY` always includes `localhost`, `127.0.0.1`, `::1`, and the appliance hostname and static IP. Add every internal system that playbooks call directly, such as CIMC and switch management subnets, vCenter, Nexus Dashboard, and internal registries, otherwise those HTTPS calls go to the proxy. Settings that are not supplied are left unchanged; changing them restarts `automation-ui.service`, so finish active playbooks first. To change them later, run `sudo aipod-config` or `sudo aipod-config --env-file <file>`.
+
+Credentials embedded in the URL (`http://user:p%40ss@proxy:3128`, with special characters encoded as `%XX`) are stored in world-readable files, so use a proxy account with limited rights. An existing appliance without this feature needs the updated `aipod-config` and `aipod-update` from [files/](files/) copied to `/usr/local/sbin/` (mode 0755), or a rebuilt image. Alternatively, `sudo aipod-update` installs them with the next release.
 
 Each run also regenerates the self-signed Nginx certificate (1 year) for the hostname and IP. To use a trusted certificate, replace `/etc/pki/nginx/automation-ui.crt` and `/etc/pki/nginx/private/automation-ui.key`, then delete `/etc/pki/nginx/.aipod-self-signed` so the appliance stops overwriting them.
 
@@ -126,7 +141,7 @@ The appliance must be on the management/staging L2 network to provide DHCP, so i
 # 1. Upload the golden image (virtctl from the OpenShift console "Command Line Tools" page)
 oc new-project aipod-images
 virtctl image-upload pvc aipod-automation-rocky10 -n aipod-images \
-  --size=256Gi --image-path=output/aipod-automation-rocky10-1.0.0.qcow2 \
+  --size=256Gi --image-path=output/aipod-automation-rocky10-1.0.2.qcow2 \
   --storage-class=<storage-class> --insecure
 
 # 2. Bridge on the workers (requires the Kubernetes NMState operator; edit NIC and VLAN first)
@@ -134,13 +149,16 @@ oc apply -f openshift/node-network-policy.yaml
 oc new-project aipod-automation
 oc apply -f openshift/network-attachment-definition.yaml
 
-# 3. First-boot settings, then the VM
+# 3. Allow the VM namespace to clone the golden image (cluster admin; see below)
+oc apply -f openshift/clone-rbac.yaml
+
+# 4. First-boot settings, then the VM
 oc apply -f openshift/cloudinit-secret.yaml      # edit values and passwords first
 oc apply -f openshift/virtualmachine.yaml
 virtctl console aipod-automation -n aipod-automation
 ```
 
-Cloud-init is limited to NoCloud and ConfigDrive, with network config turned off. It writes `/etc/aipod/appliance.env`, then `aipod-config` applies it, so OpenShift and VMware produce the same result. Password values are removed from the env file after use. Cloning across namespaces needs DataVolume clone permissions on `aipod-images`.
+Cloud-init is limited to NoCloud and ConfigDrive, with network config turned off. It writes `/etc/aipod/appliance.env`, then `aipod-config` applies it, so OpenShift and VMware produce the same result. Password values are removed from the env file after use. Cloning across namespaces needs DataVolume clone permissions on `aipod-images`, which [openshift/clone-rbac.yaml](openshift/clone-rbac.yaml) grants to the `default` service account of `aipod-automation`. Without it the DataVolume reports `Not authorized to create DataVolume ... insufficient permissions in clone source namespace aipod-images`. If the VM uses another namespace or service account, edit the binding subject to match the account named in the error.
 
 ## Software Updates
 
@@ -172,6 +190,7 @@ EL10 no longer ships ISC `dhcp-server`. The `dhcp_server` role in `00-environmen
 | Packer waits at *Waiting for IP* | DHCP on `vsphere_network`, or set `build_ip_address`; open the VM console to see Anaconda |
 | Installer stops at the boot menu | Increase `boot_wait`; confirm `firmware = "efi"` |
 | `setup.sh` iServer API rate limit | Set `PKR_VAR_github_token`, or `skip_iserver = true` |
+| `dnf`, `git`, or `pip` cannot reach the internet | Set the proxy with `sudo aipod-config`; check `/etc/aipod/proxy.env` and `systemctl show automation-ui -p Environment`; add internal targets to `NO_PROXY` |
 | UI returns 502 | `sudo journalctl -u automation-ui`, `sudo ausearch -m AVC -ts recent` |
 | First boot did not apply settings | `sudo journalctl -u aipod-firstboot`; rerun `sudo aipod-config` |
 | `aipod-update` reports local changes | `sudo -u automation-ui git -C /home/automation-ui/Cisco-AI-PODs status`; commit, stash, or discard tracked edits |

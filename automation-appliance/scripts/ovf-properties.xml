@@ -45,6 +45,19 @@
         <Label>Timezone</Label>
         <Description>IANA timezone, for example America/New_York.</Description>
       </Property>
+      <Category>Proxy</Category>
+      <Property ovf:key="guestinfo.http_proxy" ovf:type="string" ovf:userConfigurable="true" ovf:value="">
+        <Label>HTTP Proxy</Label>
+        <Description>Optional, for example http://proxy.example.com:3128. Used for dnf, git, pip, ansible, and updates.</Description>
+      </Property>
+      <Property ovf:key="guestinfo.https_proxy" ovf:type="string" ovf:userConfigurable="true" ovf:value="">
+        <Label>HTTPS Proxy</Label>
+        <Description>Optional. Defaults to the HTTP proxy.</Description>
+      </Property>
+      <Property ovf:key="guestinfo.no_proxy" ovf:type="string" ovf:userConfigurable="true" ovf:value="">
+        <Label>No Proxy</Label>
+        <Description>Comma separated hosts, domains (.example.com), or CIDRs that bypass the proxy. The appliance and localhost are added automatically.</Description>
+      </Property>
       <Category>Credentials</Category>
       <Property ovf:key="guestinfo.admin_password" ovf:type="string" ovf:password="true" ovf:userConfigurable="true" ovf:value="">
         <Label>OS Administrator Password</Label>

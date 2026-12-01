@@ -156,7 +156,7 @@ variable "build_dns_servers" {
 // Appliance content.
 variable "appliance_version" {
   type    = string
-  default = "1.0.0"
+  default = "1.0.2"
 }
 
 variable "repo_url" {

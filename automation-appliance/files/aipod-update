@@ -32,6 +32,7 @@ REPOSITORY = f"https://github.com/{OWNER_REPOSITORY}"
 RAW_BASE = f"https://raw.githubusercontent.com/{OWNER_REPOSITORY}"
 TAG_PATTERN = re.compile(r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?")
 ENDPOINT = "http://127.0.0.1:8080/login"
+PROXY_ENV = Path("/etc/aipod/proxy.env")
 REQUIRED_PATHS = (
     "VERSION", "scripts/automation_ui.py", "scripts/release_updates.py", "scripts/setup.sh",
     "scripts/requirements-webui.txt",
@@ -42,6 +43,19 @@ SYSTEM_FILES = (
     ("automation-appliance/files/automation-ui.service", Path("/etc/systemd/system") / SERVICE, 0o644, True),
     ("automation-appliance/files/aipod-config", Path("/usr/local/sbin/aipod-config"), 0o755, False),
 )
+
+
+def load_proxy_environment() -> None:
+    """Use the proxy configured by aipod-config for GitHub, git, pip, and ansible-galaxy."""
+    info = PROXY_ENV.lstat() if PROXY_ENV.exists() or PROXY_ENV.is_symlink() else None
+    if info is None:
+        return
+    if info.st_uid != 0 or not stat.S_ISREG(info.st_mode) or info.st_mode & 0o022:
+        raise ValueError(f"{PROXY_ENV} must be a root-owned regular file that only root can modify")
+    for line in PROXY_ENV.read_text(encoding="utf-8").splitlines():
+        name, separator, value = line.partition("=")
+        if separator and re.fullmatch(r"(?i)(http|https|no)_proxy", name):
+            os.environ[name] = value
 
 
 def run(*command: str, capture: bool = False, cwd: Path | None = None) -> str:
@@ -248,6 +262,7 @@ def main(argv: list[str] | None = None) -> int:
     os.umask(0o022)
     os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
     try:
+        load_proxy_environment()
         descriptor = os.open("/run/lock/aipod-update.lock",
                              os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
         with os.fdopen(descriptor, "r+") as lock:
