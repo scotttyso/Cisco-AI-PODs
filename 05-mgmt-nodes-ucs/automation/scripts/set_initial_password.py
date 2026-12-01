@@ -4,6 +4,8 @@
 Only hosts whose ``ucs.factory_default`` is true (the Factory default checkbox on the Claim Targets page) are
 changed. The new password comes from the environment variable named by ``ucs.cimc.pass_ref``. Hosts that already
 accept the new password are reported as done. Without ``--apply`` the script only reports the plan.
+
+After successfully changing the password, the ``factory_default`` flag is cleared in the inventory.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ import sys
 from pathlib import Path
 
 import requests
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from shared.lib.redfish import Redfish, RedfishError, endpoints, password  # noqa: E402
@@ -30,7 +33,22 @@ def accepts(address: str, user: str, secret: str) -> bool:
         return False
 
 
-def change(name: str, ucs: dict, apply: bool) -> str:
+def clear_factory_default_flag(inventory_dir: Path, name: str) -> None:
+    """Clear the factory_default flag for a host in the inventory."""
+    host_vars_file = inventory_dir / "host_vars" / f"{name}.yml"
+    if not host_vars_file.is_file():
+        return
+    
+    data = yaml.safe_load(host_vars_file.read_text(encoding="utf-8")) or {}
+    if isinstance(data.get("ucs"), dict):
+        data["ucs"]["factory_default"] = False
+        host_vars_file.write_text(
+            yaml.safe_dump(data, sort_keys=False, default_flow_style=False),
+            encoding="utf-8"
+        )
+
+
+def change(name: str, ucs: dict, inventory_dir: Path, apply: bool) -> str:
     cimc = ucs.get("cimc") or {}
     if not ucs.get("factory_default") or ucs.get("device_role") not in REDFISH_ROLES:
         return "skip: not marked factory default"
@@ -41,6 +59,8 @@ def change(name: str, ucs: dict, apply: bool) -> str:
     except CIMCPasswordError as e:
         return f"failed: {e}"
     if accepts(address, user, new):
+        if apply:
+            clear_factory_default_flag(inventory_dir, name)
         return "ok: already uses the vault password"
     client = Redfish(address, user, FACTORY_PASSWORD)
     
@@ -65,7 +85,10 @@ def change(name: str, ucs: dict, apply: bool) -> str:
     response = client.patch(account_path, {"Password": new})
     if response.status_code >= 400:
         return f"failed: HTTP {response.status_code} {response.text[:300]}"
-    return "ok: password changed" if accepts(address, user, new) else "failed: the new password is not accepted"
+    success = accepts(address, user, new)
+    if success:
+        clear_factory_default_flag(inventory_dir, name)
+    return "ok: password changed" if success else "failed: the new password is not accepted"
 
 
 def main() -> int:
@@ -83,7 +106,7 @@ def main() -> int:
     print(("Changing" if args.apply else "Planning") + f" factory default passwords for {len(hosts)} hosts", flush=True)
     for name, ucs in hosts.items():
         try:
-            result = change(name, ucs, args.apply)
+            result = change(name, ucs, args.inventory_dir, args.apply)
         except (RedfishError, requests.RequestException, KeyError) as error:
             result = f"failed: {error}"
         failures += result.startswith("failed")
