@@ -43,14 +43,26 @@ def change(name: str, ucs: dict, apply: bool) -> str:
     if accepts(address, user, new):
         return "ok: already uses the vault password"
     client = Redfish(address, user, FACTORY_PASSWORD)
-    accounts = [client.get(path) for path in client.members("/redfish/v1/AccountService/Accounts")]
-    account = next((item for item in accounts if item.get("UserName") == user), None)
-    if not account:
+    
+    # Try to get the account path. Some CMCs (like C8XX) require a password change before allowing account enumeration.
+    # For those, try common paths like /redfish/v1/AccountService/Accounts/1 (admin account).
+    account_path = None
+    try:
+        accounts = [client.get(path) for path in client.members("/redfish/v1/AccountService/Accounts")]
+        account = next((item for item in accounts if item.get("UserName") == user), None)
+        if account:
+            account_path = account["@odata.id"]
+    except RedfishError as e:
+        # If we get a PasswordChangeRequired error, try the standard admin account path
+        if "PasswordChangeRequired" in str(e) or user == "admin":
+            account_path = "/redfish/v1/AccountService/Accounts/1"
+    
+    if not account_path:
         return f"failed: no account {user} on {address}"
-    print(f"  {name}: {address} {account['@odata.id']} ({user})", flush=True)
+    print(f"  {name}: {address} {account_path} ({user})", flush=True)
     if not apply:
         return "planned"
-    response = client.patch(account["@odata.id"], {"Password": new})
+    response = client.patch(account_path, {"Password": new})
     if response.status_code >= 400:
         return f"failed: HTTP {response.status_code} {response.text[:300]}"
     return "ok: password changed" if accepts(address, user, new) else "failed: the new password is not accepted"
