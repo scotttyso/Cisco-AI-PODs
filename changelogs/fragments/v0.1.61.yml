@@ -1,0 +1,7 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.61 - Never contact CIMC and BMC addresses through the proxy
+
+bugfixes:
+  - cimc_claim sets use_proxy false on every CIMC call and the shared Redfish client ignores proxy environment variables, so claiming no longer fails with Tunnel connection failed 403 when a proxy is configured
+  - The CIMC web GUI login failure message distinguishes an unreachable server from a rejected login

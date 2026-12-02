@@ -31,6 +31,8 @@ class Redfish:
         self.session = requests.Session()
         self.session.auth = (username, password)
         self.session.verify = verify
+        # BMC and CIMC addresses are on the management network and are never reached through a proxy.
+        self.session.trust_env = False
         self.session.headers.update({"Accept": "application/json", "Content-Type": "application/json"})
         self.timeout = timeout
 

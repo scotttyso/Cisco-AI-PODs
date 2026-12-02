@@ -6,6 +6,12 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.1.61] - 2026-12-02
+
+### Fixed
+- Claiming a C2xx server failed with `Tunnel connection failed: 403 Forbidden` when the appliance uses an HTTP proxy: Ansible sent the call to the CIMC management address through the proxy, which refused it. Every CIMC call in the `cimc_claim` role now sets `use_proxy: false`, and the shared Redfish client (password change, static address, MAC collection, HGX BMC) ignores proxy environment variables, so management addresses never need to be in the bypass list. The proxy is still used for the Intersight API.
+- The web GUI login failure message blamed the password when the CIMC could not be reached. It now says the server could not be reached and shows why; a rejected login still points at the password.
+
 ## [0.1.60] - 2026-12-02
 
 ### Fixed

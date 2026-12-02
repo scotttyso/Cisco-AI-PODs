@@ -12,6 +12,7 @@
       Content-Type: application/x-www-form-urlencoded
       Referer: "https://{{ cimc_target.ip }}/uiconnector/index.html"
     validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
     status_code: [200, 201, 202, 203, 204]
     return_content: true
     timeout: "{{ cimc_connector_request_timeout }}"
@@ -27,11 +28,13 @@
       - cimc_login_raw.status | default(-1) in [200, 201, 202, 203, 204]
       - cimc_login_raw.cookies | default({}) | length > 0
     fail_msg: >-
-      {{ cimc_target.name }} ({{ cimc_target.ip }}) did not return a web GUI session
-      (HTTP {{ cimc_login_raw.status | default(-1) }}{{
-        (': ' ~ cimc_login_raw.msg) if cimc_login_raw.status | default(-1) == -1 else '' }}).
-      Check that the CIMC password in the vault is the current password of
-      {{ cimc_target.user }} and that the CIMC is reachable without going through a proxy.
+      {% if cimc_login_raw.status | default(-1) == -1 %}
+      {{ cimc_target.name }} ({{ cimc_target.ip }}) could not be reached: {{ cimc_login_raw.msg | default('no response') }}.
+      Check that this server can reach the CIMC address (the CIMC is contacted directly, never through a proxy).
+      {% else %}
+      {{ cimc_target.name }} ({{ cimc_target.ip }}) did not return a web GUI session (HTTP {{ cimc_login_raw.status }}).
+      Check that the CIMC password in the vault is the current password of {{ cimc_target.user }}.
+      {% endif %}
 
 - name: "C-Series: keep the web GUI session of {{ cimc_target.name }}"
   ansible.builtin.set_fact:

@@ -156,7 +156,7 @@ class CimcClaimRoleTests(unittest.TestCase):
         FakeCIMC.systems_status = 200
         FakeCIMC.system_payload = UNCLAIMED
 
-    def run_play(self, password=PASSWORD, tasks=("web_login", "discover", "web_logout")):
+    def run_play(self, password=PASSWORD, tasks=("web_login", "discover", "web_logout"), extra_environment=None):
         steps = "\n".join(f"""
     - ansible.builtin.include_role:
         name: cisco.aipod.cimc_claim
@@ -178,6 +178,7 @@ class CimcClaimRoleTests(unittest.TestCase):
         environment = {**os.environ, "ANSIBLE_COLLECTIONS_PATH": str(self.collections), "ANSIBLE_NOCOLOR": "1",
                        "ANSIBLE_HOST_KEY_CHECKING": "False", "ANSIBLE_LOCALHOST_WARNING": "False",
                        "ANSIBLE_INVENTORY_UNPARSED_WARNING": "False"}
+        environment.update(extra_environment or {})
         return subprocess.run(["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook)],
                               capture_output=True, text=True, env=environment, cwd=self.base)
 
@@ -193,6 +194,23 @@ class CimcClaimRoleTests(unittest.TestCase):
                          ["/connector/Systems", "/connector/DeviceIdentifiers", "/connector/SecurityTokens"])
         self.assertEqual(FakeCIMC.log[-1], ("logout", True))
         self.assertNotIn(PASSWORD, result.stdout + result.stderr)
+
+    def test_the_cimc_is_never_contacted_through_a_proxy(self):
+        # A closed port stands in for a proxy that refuses the tunnel; the role must not use it.
+        proxy = {name: "http://127.0.0.1:9" for name in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY")}
+        result = self.run_play(extra_environment=proxy)
+        self.assertEqual(result.returncode, 0, result.stdout[-3000:])
+        self.assertEqual(FakeCIMC.log[0], ("login", True))
+        self.assertEqual(FakeCIMC.log[-1], ("logout", True))
+
+    def test_an_unreachable_cimc_is_reported_as_unreachable_not_as_a_bad_password(self):
+        self.address = "127.0.0.1:9"
+        result = self.run_play()
+        output = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("could not be reached", output)
+        self.assertNotIn("current password", output)
+        self.assertNotIn(PASSWORD, output)
 
     def test_a_claimed_server_is_not_asked_for_a_claim_code(self):
         FakeCIMC.system_payload = [dict(UNCLAIMED[0], AccountOwnershipState="Claimed", AccountOwnershipName="acct")]

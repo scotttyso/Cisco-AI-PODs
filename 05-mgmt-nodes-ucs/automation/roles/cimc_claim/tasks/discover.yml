@@ -8,6 +8,7 @@
     method: GET
     headers: "{{ cimc_session.headers }}"
     validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
     status_code: [200, 401, 403, 404, 500, 502, 503, 504]
     return_content: true
     timeout: "{{ cimc_connector_request_timeout }}"
@@ -30,6 +31,7 @@
     method: GET
     headers: "{{ cimc_session.headers }}"
     validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
     status_code: [200, 401, 403, 404, 500, 502, 503, 504]
     return_content: true
     timeout: "{{ cimc_connector_request_timeout }}"
@@ -63,6 +65,7 @@
     method: GET
     headers: "{{ cimc_session.headers }}"
     validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
     status_code: [200, 404, 500, 502, 503, 504]
     return_content: true
     timeout: "{{ cimc_connector_request_timeout }}"
