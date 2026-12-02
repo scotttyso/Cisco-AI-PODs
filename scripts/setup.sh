@@ -310,6 +310,15 @@ EOF
 fi
 
 # ============================================================================
+# CISCO.AIPOD COLLECTION TREE
+# ============================================================================
+# The playbooks resolve cisco.aipod roles, filters and playbooks from build/collection. Roles there are symlinks, but
+# filters, module_utils and playbooks are copies, so the tree is rebuilt on every setup and update; without this a new
+# role or filter is "not found" until build_collection.sh is run by hand.
+log "Assembling the cisco.aipod collection tree"
+bash "$(dirname "${BASH_SOURCE[0]}")/build_collection.sh" >/dev/null || die "scripts/build_collection.sh failed"
+
+# ============================================================================
 # iSERVER DOWNLOAD AND SETUP
 # ============================================================================
 

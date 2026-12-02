@@ -1,0 +1,6 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.60 - Rebuild the cisco.aipod collection tree on every update
+
+bugfixes:
+  - setup.sh rebuilds build/collection so roles, filters and playbooks added by an update are found without running build_collection.sh by hand

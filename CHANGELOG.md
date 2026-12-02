@@ -6,6 +6,11 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.1.60] - 2026-12-02
+
+### Fixed
+- After an update, a new role was reported as "not found" (for example `the role 'cisco.aipod.cimc_claim' was not found`) until `scripts/build_collection.sh` was run by hand. The playbooks resolve `cisco.aipod` roles, filters, shared Python and playbooks from `build/collection`, which is built by that script, and neither `setup.sh` nor `aipod-update` ran it. `setup.sh`, which every update runs, now rebuilds the tree. If you are updating from an earlier release and hit this once, run `bash scripts/build_collection.sh` in the repository.
+
 ## [0.1.59] - 2026-12-02
 
 ### Fixed
