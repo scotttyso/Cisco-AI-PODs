@@ -6,6 +6,11 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.1.62] - 2026-12-02
+
+### Fixed
+- The `mgmt_nodes_ucs` and `workload_nodes_ucs` roles (UCS domains and BMC-style servers) sent their calls to Fabric Interconnect, CIMC and BMC addresses through the HTTP proxy when one is configured, the same way `cimc_claim` did. All 56 device `uri` tasks now set `use_proxy: false`; a test fails if a device call is added without it. The BMC library used by the C880/C885 provisioning also ignores proxy settings. The Intersight API calls still use the proxy.
+
 ## [0.1.61] - 2026-12-02
 
 ### Fixed

@@ -1,0 +1,6 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.62 - Device calls in the management and workload roles bypass the proxy
+
+bugfixes:
+  - mgmt_nodes_ucs and workload_nodes_ucs set use_proxy false on every call to a Fabric Interconnect, CIMC or BMC address, and the BMC library ignores proxy settings

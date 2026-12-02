@@ -68,6 +68,8 @@ class api:
     def auth(kwargs):
         url = f"https://{kwargs.hostname}"
         s = requests.Session()
+        # BMC addresses are on the management network and are never reached through a proxy.
+        s.trust_env = False
         s.auth = (kwargs.username, kwargs.password)
         auth = ''
         while auth == '':

@@ -8,6 +8,7 @@
       User: "{{ ucs_claim_endpoint.user }}"
       Password: "{{ lookup('vars', ucs_claim_endpoint.password_var) }}"
     validate_certs: "{{ ucs_connector_validate_certs }}"
+    use_proxy: false
     status_code: 200
     return_content: true
     timeout: 30
@@ -24,6 +25,7 @@
       UserName: "{{ ucs_claim_endpoint.user }}"
       Password: "{{ lookup('vars', ucs_claim_endpoint.password_var) }}"
     validate_certs: "{{ ucs_connector_validate_certs }}"
+    use_proxy: false
     status_code: 201
     return_content: false
     timeout: 30
@@ -54,6 +56,7 @@
     method: GET
     headers: "{{ ucs_connector_headers }}"
     validate_certs: "{{ ucs_connector_validate_certs }}"
+    use_proxy: false
     status_code: [200, 404]
     return_content: true
     timeout: 30
@@ -73,6 +76,7 @@
     method: GET
     headers: "{{ ucs_connector_headers }}"
     validate_certs: "{{ ucs_connector_validate_certs }}"
+    use_proxy: false
     status_code: [200, 404]
     return_content: true
     timeout: 30
@@ -86,6 +90,7 @@
     method: GET
     headers: "{{ ucs_connector_headers }}"
     validate_certs: "{{ ucs_connector_validate_certs }}"
+    use_proxy: false
     status_code: [200, 404]
     return_content: true
     timeout: 30
@@ -123,6 +128,7 @@
     method: GET
     headers: "{{ ucs_connector_headers }}"
     validate_certs: "{{ ucs_connector_validate_certs }}"
+    use_proxy: false
     status_code: [200, 404, 500, 502, 503, 504]
     return_content: true
     timeout: 30
@@ -189,6 +195,7 @@
     headers:
       X-Auth-Token: "{{ ucs_standalone_login.x_auth_token }}"
     validate_certs: "{{ ucs_connector_validate_certs }}"
+    use_proxy: false
     status_code: [200, 204]
     return_content: false
     timeout: 30

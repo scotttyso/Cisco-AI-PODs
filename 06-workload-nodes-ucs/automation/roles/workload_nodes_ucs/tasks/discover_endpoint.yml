@@ -16,6 +16,7 @@
         headers:
           X-Auth-Token: "{{ ucs_standalone_login.x_auth_token }}"
         validate_certs: "{{ ucs_connector_validate_certs }}"
+        use_proxy: false
         status_code: [200, 204, 404]
         return_content: false
         timeout: 30

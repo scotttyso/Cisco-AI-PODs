@@ -19,6 +19,7 @@
     method: GET
     headers: "{{ ucs_connector_headers }}"
     validate_certs: "{{ ucs_connector_validate_certs }}"
+    use_proxy: false
     status_code: 200
     return_content: true
     timeout: 30
@@ -85,6 +86,7 @@
         {{ (ucs_domain_comm_configs.NameServers | default([])) |
            union(aipod.dns_servers) | list }}
     validate_certs: "{{ ucs_connector_validate_certs }}"
+    use_proxy: false
     status_code: [200, 500, 502, 503, 504]
     return_content: true
     timeout: 30
@@ -106,6 +108,7 @@
         {{ (ucs_domain_comm_configs.NtpServers | default([])) |
            union(aipod.ntp_servers) | list }}
     validate_certs: "{{ ucs_connector_validate_certs }}"
+    use_proxy: false
     status_code: [200, 500, 502, 503, 504]
     return_content: true
     timeout: 30
@@ -125,6 +128,7 @@
       User: "{{ ucs_claim_endpoint.user }}"
       Password: "{{ lookup('vars', ucs_claim_endpoint.password_var) }}"
     validate_certs: "{{ ucs_connector_validate_certs }}"
+    use_proxy: false
     status_code: [200, 500, 502, 503, 504]
     return_content: true
     timeout: 30
@@ -150,6 +154,7 @@
     method: GET
     headers: "{{ ucs_connector_headers }}"
     validate_certs: "{{ ucs_connector_validate_certs }}"
+    use_proxy: false
     status_code: [200, 500, 502, 503, 504]
     return_content: true
     timeout: 30
@@ -176,6 +181,7 @@
     method: GET
     headers: "{{ ucs_connector_headers }}"
     validate_certs: "{{ ucs_connector_validate_certs }}"
+    use_proxy: false
     status_code: [200, 502, 503, 504]
     return_content: true
     timeout: 30
