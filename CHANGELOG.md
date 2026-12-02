@@ -6,6 +6,11 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.1.63] - 2026-12-02
+
+### Fixed
+- After updating to 0.1.60 through 0.1.62, `ansible-galaxy collection install` had to be run by hand: `couldn't resolve module/action 'cisco.intersight.intersight_rest_api'`. `ansible-galaxy` installs third-party collections (including `cisco.intersight`) into `build/collection`, the first `collections_path` entry, and the collection rebuild that 0.1.60 added to `setup.sh` started with `rm -rf build/collection`, deleting them. `scripts/build_collection.sh` now replaces only `cisco/aipod`. Updating to this release reinstalls the collections once (`setup.sh` runs the install before the rebuild) and they then survive later updates.
+
 ## [0.1.62] - 2026-12-02
 
 ### Fixed

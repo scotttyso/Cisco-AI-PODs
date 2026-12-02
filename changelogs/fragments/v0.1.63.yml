@@ -1,0 +1,6 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.63 - Keep installed collections when the cisco.aipod tree is rebuilt
+
+bugfixes:
+  - build_collection.sh replaces only cisco/aipod instead of deleting build/collection, so cisco.intersight and the other collections installed by ansible-galaxy survive updates

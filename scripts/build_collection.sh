@@ -51,8 +51,10 @@ if { $DO_BUILD || $DO_INSTALL; } && [ "$MODE" != package ]; then
 fi
 
 echo "==> Mode: ${MODE}"
-echo "==> Cleaning ${REPO_ROOT}/build/collection"
-rm -rf "${REPO_ROOT}/build/collection"
+# Only cisco.aipod is replaced. Third-party collections that `ansible-galaxy collection install` puts in the first
+# collections_path entry (this directory) must survive a rebuild.
+echo "==> Cleaning ${COLL_ROOT}"
+rm -rf "${COLL_ROOT}"
 mkdir -p \
   "${COLL_ROOT}/roles" \
   "${COLL_ROOT}/playbooks/domains" \
