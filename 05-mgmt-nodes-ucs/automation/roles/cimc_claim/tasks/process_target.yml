@@ -14,6 +14,7 @@
 - name: "C-Series: select {{ cimc_inventory_host }}"
   ansible.builtin.set_fact:
     cimc_session: {}
+    cimc_prepare_note: ""
     cimc_target:
       name: "{{ cimc_inventory_host }}"
       ip: "{{ hostvars[cimc_inventory_host].ucs.cimc.ip }}"
@@ -59,6 +60,7 @@
       {{ 'enabled' if cimc_state.admin_state | bool else 'disabled' }} and reports
       '{{ cimc_state.connection_state }}'). Configure Device Connector DNS, NTP, proxy (if required),
       and outbound access until it reports Connected; no Intersight state was changed.
+      {{ cimc_prepare_note | default('') }}
   when: cimc_state.ownership_state != 'claimed'
 
 - name: "C-Series: require a runtime one-time Claim Code for {{ cimc_target.name }}"

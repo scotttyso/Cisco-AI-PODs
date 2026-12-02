@@ -1,0 +1,76 @@
+---
+# Set the NTP servers of the CIMC from the shared services. Input: cimc_target. Uses Redfish (basic authentication).
+- name: "C-Series: require NTP servers in the shared services for {{ cimc_target.name }}"
+  ansible.builtin.assert:
+    that:
+      - aipod is defined
+      - aipod.ntp_servers | default([]) | length > 0
+    fail_msg: >-
+      {{ cimc_target.name }} reports that NTP is not configured, but no NTP servers are set in
+      Initial Inventory > Shared services, so there is nothing to apply. Add them and rerun.
+
+- name: "C-Series: locate the Redfish services of {{ cimc_target.name }}"
+  ansible.builtin.include_tasks: redfish_manager.yml
+
+- name: "C-Series: read the NTP settings of {{ cimc_target.name }}"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_target.ip }}{{ cimc_rf.network_protocol }}"
+    method: GET
+    url_username: "{{ cimc_target.user }}"
+    url_password: "{{ lookup('vars', cimc_target.password_var) }}"
+    force_basic_auth: true
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
+    status_code: [200, 401, 403, 404, 500, 503]
+    return_content: true
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_ntp_before
+  failed_when: false
+  changed_when: false
+  no_log: true
+
+- name: "C-Series: require the NTP settings of {{ cimc_target.name }}"
+  ansible.builtin.assert:
+    that:
+      - cimc_ntp_before.status | default(-1) == 200
+    fail_msg: >-
+      {{ cimc_target.name }} ({{ cimc_target.ip }}) answered the NTP settings request with
+      HTTP {{ cimc_ntp_before.status | default(-1) }}.
+
+- name: "C-Series: set the NTP servers of {{ cimc_target.name }}"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_target.ip }}{{ cimc_rf.network_protocol }}"
+    method: PATCH
+    url_username: "{{ cimc_target.user }}"
+    url_password: "{{ lookup('vars', cimc_target.password_var) }}"
+    force_basic_auth: true
+    headers: "{{ {'If-Match': cimc_ntp_before.etag} if cimc_ntp_before.etag is defined else {} }}"
+    body_format: json
+    body:
+      NTP:
+        ProtocolEnabled: true
+        NTPServers: "{{ aipod.ntp_servers[:(cimc_connector_max_ntp_servers | int)] }}"
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
+    status_code: [200, 202, 204, 400, 401, 403, 404, 405, 409, 412, 500, 503]
+    return_content: true
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_ntp_patch
+  failed_when: false
+  changed_when: cimc_ntp_patch.status | default(-1) in [200, 202, 204]
+  no_log: true
+
+- name: "C-Series: require the NTP change of {{ cimc_target.name }}"
+  ansible.builtin.assert:
+    that:
+      - cimc_ntp_patch.status | default(-1) in [200, 202, 204]
+    fail_msg: >-
+      {{ cimc_target.name }} ({{ cimc_target.ip }}) rejected the NTP change with
+      HTTP {{ cimc_ntp_patch.status | default(-1) }}{{
+        (': ' ~ ((cimc_ntp_patch.content | default('{}') | from_json).error.message | default('')))
+        if cimc_ntp_patch.content | default('') | length > 0 and cimc_ntp_patch.content | default('') is match('^\s*\{')
+        else '' }}.
+
+- name: "C-Series: record the NTP change of {{ cimc_target.name }}"
+  ansible.builtin.set_fact:
+    cimc_prepare_done: "{{ cimc_prepare_done + ['NTP servers were set from the shared services.'] }}"

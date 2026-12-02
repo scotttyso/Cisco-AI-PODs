@@ -1,0 +1,109 @@
+---
+# Enable the Device Connector and correct the connection states the management controller can fix itself, the way the
+# reference claim tool does, then wait for Connected. Servers that already report Connected are not changed.
+# Requires cimc_session. Reports what it did in cimc_prepare_note.
+
+- name: "C-Series: start the preparation record of {{ cimc_target.name }}"
+  ansible.builtin.set_fact:
+    cimc_prepare_done: []
+    cimc_prepare_note: ""
+
+- name: "C-Series: read the connector state of {{ cimc_target.name }} before preparing it"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_target.ip }}/connector/Systems"
+    method: GET
+    headers: "{{ cimc_session.headers }}"
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
+    status_code: [200, 401, 403, 404, 500, 502, 503, 504]
+    return_content: true
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_prepare_raw
+  changed_when: false
+  no_log: true
+
+- name: "C-Series: decide what {{ cimc_target.name }} needs"
+  ansible.builtin.set_fact:
+    cimc_prepare_system: >-
+      {{ (cimc_prepare_raw.content | from_json | first)
+         if (cimc_prepare_raw.content | from_json) is sequence and (cimc_prepare_raw.content | from_json) is not mapping
+         else (cimc_prepare_raw.content | from_json) }}
+  when: cimc_prepare_raw.status == 200
+  no_log: true
+
+- name: "C-Series: enable the Device Connector of {{ cimc_target.name }}"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_target.ip }}/connector/Systems"
+    method: PUT
+    headers: "{{ cimc_session.headers }}"
+    body_format: json
+    body:
+      AdminState: true
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
+    status_code: [200, 201, 202, 204, 400, 401, 403, 404, 500, 502, 503, 504]
+    return_content: false
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_enable_connector
+  failed_when: false
+  when:
+    - cimc_prepare_raw.status == 200
+    - not (cimc_prepare_system.AdminState | default(false) | bool)
+  no_log: true
+
+- name: "C-Series: require the Device Connector of {{ cimc_target.name }} to be enabled"
+  ansible.builtin.assert:
+    that:
+      - cimc_enable_connector.status | default(200) in [200, 201, 202, 204]
+    fail_msg: >-
+      The Device Connector of {{ cimc_target.name }} is disabled and enabling it was refused
+      (HTTP {{ cimc_enable_connector.status | default(-1) }}).
+  when: cimc_enable_connector is not skipped
+
+- name: "C-Series: record that the Device Connector of {{ cimc_target.name }} was enabled"
+  ansible.builtin.set_fact:
+    cimc_prepare_done: "{{ cimc_prepare_done + ['The Device Connector was enabled.'] }}"
+  when: cimc_enable_connector is not skipped
+
+- name: "C-Series: set the NTP servers of {{ cimc_target.name }} that report NTP as not configured"
+  ansible.builtin.include_tasks: configure_ntp.yml
+  when:
+    - cimc_prepare_raw.status == 200
+    - "'ntp' in (cimc_prepare_system.ConnectionState | default('') | lower)"
+
+- name: "C-Series: set the DNS servers of {{ cimc_target.name }} that report a DNS problem"
+  ansible.builtin.include_tasks: configure_dns.yml
+  when:
+    - cimc_prepare_raw.status == 200
+    - "'dns' in (cimc_prepare_system.ConnectionState | default('') | lower)"
+
+- name: "C-Series: remember what was changed on {{ cimc_target.name }}"
+  ansible.builtin.set_fact:
+    cimc_prepare_note: "{{ cimc_prepare_done | join(' ') }}"
+  when: cimc_prepare_raw.status == 200
+  no_log: true
+
+- name: "C-Series: wait for {{ cimc_target.name }} to report Connected"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_target.ip }}/connector/Systems"
+    method: GET
+    headers: "{{ cimc_session.headers }}"
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
+    status_code: [200, 401, 403, 404, 500, 502, 503, 504]
+    return_content: true
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_prepare_wait
+  until: >-
+    cimc_prepare_wait.status == 200 and
+    ((cimc_prepare_wait.content | from_json | first)
+      if (cimc_prepare_wait.content | from_json) is sequence and (cimc_prepare_wait.content | from_json) is not mapping
+      else (cimc_prepare_wait.content | from_json)).ConnectionState | default('') | lower | trim == 'connected'
+  retries: "{{ cimc_connector_connect_retries }}"
+  delay: "{{ cimc_connector_connect_delay_seconds }}"
+  failed_when: false
+  changed_when: false
+  when:
+    - cimc_prepare_raw.status == 200
+    - cimc_prepare_note | length > 0
+  no_log: true

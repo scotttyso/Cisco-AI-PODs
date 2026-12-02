@@ -1,0 +1,6 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.64 - Configure NTP and DNS on C2xx servers before claiming
+
+minor_changes:
+  - cimc_claim enables a disabled Device Connector and sets NTP or DNS from the shared services when the connector reports NTP Not Configured or a DNS problem, then waits for Connected; servers that are already Connected are not changed

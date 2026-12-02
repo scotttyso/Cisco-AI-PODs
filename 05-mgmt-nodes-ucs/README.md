@@ -43,8 +43,14 @@ The Device Connector API of a C2xx server (`/connector/Systems`, `/connector/Dev
 only the `sessionCookie` that the CIMC web GUI login (`POST /data/login`, with the password encrypted as the
 web GUI does) returns, so `cimc_claim` logs in that way, reads the connector, and always logs out again
 (the CIMC limits its sessions). A failed login or connector read reports the HTTP status; the password and the
-Claim Code are never printed. `cimc_claim` does not check or change DNS and NTP; it requires the connector
-to report `Connected` before claiming.
+Claim Code are never printed.
+
+Before claiming, `cimc_claim` prepares the connector only when its own state calls for it: it enables a
+disabled Device Connector, sets the NTP servers from Initial Inventory > Shared services when the connector
+reports `NTP Not Configured`, and sets the DNS servers when it reports a DNS problem (both over Redfish with
+basic authentication, as the reference tools do), then waits for `Connected`. A server that already reports
+`Connected` is not changed, and any other state (for example `Intersight Unreachable`) is reported, not
+modified. Set `cimc_connector_prepare: false` to turn the preparation off.
 Explicit test/recovery reclaim requires the separate
 `automation/playbooks/reclaim_mgmt_nodes_intersight.yml` entrypoint and
 `-e ucs_intersight_allow_reclaim=true`.

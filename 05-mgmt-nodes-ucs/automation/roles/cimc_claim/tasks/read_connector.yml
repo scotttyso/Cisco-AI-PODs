@@ -5,6 +5,10 @@
     - name: "C-Series: log in to {{ cimc_target.name }}"
       ansible.builtin.include_tasks: web_login.yml
 
+    - name: "C-Series: prepare the connector of {{ cimc_target.name }}"
+      ansible.builtin.include_tasks: prepare_connector.yml
+      when: cimc_connector_prepare | bool
+
     - name: "C-Series: discover the connector state of {{ cimc_target.name }}"
       ansible.builtin.include_tasks: discover.yml
   always:

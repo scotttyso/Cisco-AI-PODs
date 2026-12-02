@@ -6,6 +6,11 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.1.64] - 2026-12-02
+
+### Added
+- `cimc_claim` prepares the Device Connector before claiming, as the reference claim tools do. A disabled connector is enabled. When the connector reports `NTP Not Configured`, the NTP servers from Initial Inventory > Shared services are set on the CIMC (Redfish `NetworkProtocol`), and when it reports a DNS problem the DNS servers are set (Redfish `StaticNameServers`); the role then waits for `Connected`. A server that already reports `Connected` is not changed, other states are reported without being modified, and a refused change reports its HTTP status and the reason the CIMC gave. Set `cimc_connector_prepare: false` to turn it off. The Redfish payloads follow the standard schema and the reference tools but have not been run against a C2xx CIMC.
+
 ## [0.1.63] - 2026-12-02
 
 ### Fixed

@@ -6,3 +6,10 @@ cimc_connector_request_timeout: 30
 cimc_connector_poll_retries: 60
 cimc_connector_poll_delay_seconds: 10
 cimc_claim_code_minimum_duration_seconds: 60
+# Fix what the management controller can correct before the readiness check: enable the Device Connector, and set NTP
+# or DNS from the shared services when the connector reports them as the reason it is not connected.
+cimc_connector_prepare: true
+cimc_connector_connect_retries: 18
+cimc_connector_connect_delay_seconds: 10
+cimc_connector_max_ntp_servers: 4
+cimc_connector_max_dns_servers: 2

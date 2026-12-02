@@ -1,0 +1,88 @@
+---
+# Set the DNS servers of the CIMC from the shared services. Input: cimc_target. Uses Redfish (basic authentication).
+- name: "C-Series: require DNS servers in the shared services for {{ cimc_target.name }}"
+  ansible.builtin.assert:
+    that:
+      - aipod is defined
+      - aipod.dns_servers | default([]) | length > 0
+    fail_msg: >-
+      {{ cimc_target.name }} reports a DNS problem, but no DNS servers are set in
+      Initial Inventory > Shared services, so there is nothing to apply. Add them and rerun.
+
+- name: "C-Series: locate the Redfish services of {{ cimc_target.name }}"
+  ansible.builtin.include_tasks: redfish_manager.yml
+
+- name: "C-Series: read the management interfaces of {{ cimc_target.name }}"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_target.ip }}{{ cimc_rf.ethernet_collection }}"
+    method: GET
+    url_username: "{{ cimc_target.user }}"
+    url_password: "{{ lookup('vars', cimc_target.password_var) }}"
+    force_basic_auth: true
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
+    status_code: [200, 401, 403, 404, 500, 503]
+    return_content: true
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_dns_interfaces
+  failed_when: false
+  changed_when: false
+  no_log: true
+
+- name: "C-Series: require the management interfaces of {{ cimc_target.name }}"
+  ansible.builtin.assert:
+    that:
+      - cimc_dns_interfaces.status | default(-1) == 200
+    fail_msg: >-
+      {{ cimc_target.name }} ({{ cimc_target.ip }}) answered the management interfaces request with
+      HTTP {{ cimc_dns_interfaces.status | default(-1) }}.
+
+- name: "C-Series: read the DNS settings of {{ cimc_target.name }}"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_target.ip }}{{ (cimc_dns_interfaces.content | from_json).Members[0]['@odata.id'] }}"
+    method: GET
+    url_username: "{{ cimc_target.user }}"
+    url_password: "{{ lookup('vars', cimc_target.password_var) }}"
+    force_basic_auth: true
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
+    status_code: [200, 401, 403, 404, 500, 503]
+    return_content: true
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_dns_before
+  failed_when: false
+  changed_when: false
+  no_log: true
+
+- name: "C-Series: set the DNS servers of {{ cimc_target.name }}"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_target.ip }}{{ (cimc_dns_interfaces.content | from_json).Members[0]['@odata.id'] }}"
+    method: PATCH
+    url_username: "{{ cimc_target.user }}"
+    url_password: "{{ lookup('vars', cimc_target.password_var) }}"
+    force_basic_auth: true
+    headers: "{{ {'If-Match': cimc_dns_before.etag} if cimc_dns_before.etag is defined else {} }}"
+    body_format: json
+    body:
+      StaticNameServers: "{{ aipod.dns_servers[:(cimc_connector_max_dns_servers | int)] }}"
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
+    status_code: [200, 202, 204, 400, 401, 403, 404, 405, 409, 412, 500, 503]
+    return_content: true
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_dns_patch
+  failed_when: false
+  changed_when: cimc_dns_patch.status | default(-1) in [200, 202, 204]
+  no_log: true
+
+- name: "C-Series: require the DNS change of {{ cimc_target.name }}"
+  ansible.builtin.assert:
+    that:
+      - cimc_dns_patch.status | default(-1) in [200, 202, 204]
+    fail_msg: >-
+      {{ cimc_target.name }} ({{ cimc_target.ip }}) rejected the DNS change with
+      HTTP {{ cimc_dns_patch.status | default(-1) }}.
+
+- name: "C-Series: record the DNS change of {{ cimc_target.name }}"
+  ansible.builtin.set_fact:
+    cimc_prepare_done: "{{ cimc_prepare_done + ['DNS servers were set from the shared services.'] }}"

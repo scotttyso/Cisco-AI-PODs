@@ -1,0 +1,59 @@
+---
+# Find the Redfish manager of the CIMC. Input: cimc_target. Sets cimc_rf (manager and network_protocol URIs).
+# Redfish accepts basic authentication here; no session is created, so there is nothing to log out of.
+- name: "C-Series: read the Redfish managers of {{ cimc_target.name }}"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_target.ip }}/redfish/v1/Managers"
+    method: GET
+    url_username: "{{ cimc_target.user }}"
+    url_password: "{{ lookup('vars', cimc_target.password_var) }}"
+    force_basic_auth: true
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
+    status_code: [200, 401, 403, 404, 500, 503]
+    return_content: true
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_rf_managers
+  failed_when: false
+  changed_when: false
+  no_log: true
+
+- name: "C-Series: require the Redfish managers of {{ cimc_target.name }}"
+  ansible.builtin.assert:
+    that:
+      - cimc_rf_managers.status | default(-1) == 200
+    fail_msg: >-
+      {{ cimc_target.name }} ({{ cimc_target.ip }}) answered the Redfish managers request with
+      HTTP {{ cimc_rf_managers.status | default(-1) }}; its NTP and DNS settings cannot be changed.
+
+- name: "C-Series: read the Redfish manager of {{ cimc_target.name }}"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_target.ip }}{{ (cimc_rf_managers.content | from_json).Members[0]['@odata.id'] }}"
+    method: GET
+    url_username: "{{ cimc_target.user }}"
+    url_password: "{{ lookup('vars', cimc_target.password_var) }}"
+    force_basic_auth: true
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
+    status_code: [200, 401, 403, 404, 500, 503]
+    return_content: true
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_rf_manager
+  failed_when: false
+  changed_when: false
+  no_log: true
+
+- name: "C-Series: require the Redfish manager of {{ cimc_target.name }}"
+  ansible.builtin.assert:
+    that:
+      - cimc_rf_manager.status | default(-1) == 200
+    fail_msg: >-
+      {{ cimc_target.name }} ({{ cimc_target.ip }}) answered the Redfish manager request with
+      HTTP {{ cimc_rf_manager.status | default(-1) }}.
+
+- name: "C-Series: remember the Redfish services of {{ cimc_target.name }}"
+  ansible.builtin.set_fact:
+    cimc_rf:
+      network_protocol: "{{ (cimc_rf_manager.content | from_json).NetworkProtocol['@odata.id'] }}"
+      ethernet_collection: "{{ (cimc_rf_manager.content | from_json).EthernetInterfaces['@odata.id'] }}"
+  no_log: true
