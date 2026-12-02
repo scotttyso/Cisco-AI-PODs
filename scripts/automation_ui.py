@@ -294,10 +294,20 @@ def proxy_dialog():
                 notify_problem(error)
                 return
             if started.returncode != 0:
-                notify_problem((started.stderr or started.stdout).strip()[-800:] or "aipod-config failed")
+                notify_problem((started.stderr or started.stdout).strip()[-800:] or "Could not start aipod-config")
                 return
-            dialog.close()
-            ui.notify("Proxy settings applied", type="positive")
+            status = ui.notification("Applying proxy settings...", spinner=True, timeout=None, close_button=False)
+            for _attempt in range(20):
+                await asyncio.sleep(1)
+                if await run.io_bound(appliance_proxy.applied, *values, entries):
+                    status.dismiss()
+                    dialog.close()
+                    ui.notify("Proxy settings applied. The automation UI restarts; reload the page if it stops "
+                              "responding.", type="positive", multi_line=True)
+                    return
+            status.dismiss()
+            notify_problem("The proxy was not applied within 20 seconds. On the server run: "
+                           "sudo journalctl -u 'aipod-proxy-*' --no-pager -n 40")
 
         with ui.row().classes("w-full justify-end gap-2"):
             ui.button("Remove proxy", icon="delete", on_click=lambda: apply(True)).props("flat color=negative")

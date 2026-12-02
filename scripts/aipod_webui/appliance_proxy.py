@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import ipaddress
+import os
 import re
 import shlex
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -72,19 +74,50 @@ def proxy_unit(now: float | None = None) -> str:
     return f"aipod-proxy-{time.strftime('%Y%m%d%H%M%S', time.localtime(now))}"
 
 
-def apply_command(unit: str) -> list[str]:
-    """Run aipod-config in its own transient unit; the proxy text goes in on stdin, never to disk."""
+def apply_command(unit: str, settings_file: Path) -> list[str]:
+    """Start aipod-config in its own transient unit and return at once.
+
+    Applying a changed proxy runs ``systemctl daemon-reload`` and restarts the UI, which resets the bus connection of
+    a waiting systemd-run ("Connection reset by peer"), so the unit is not waited for.
+    """
     if not re.fullmatch(r"aipod-proxy-[0-9]+", unit):
         raise ValueError("Invalid unit name")
-    return ["sudo", "-A", "-p", "", "systemd-run", f"--unit={unit}", "--collect", "--quiet", "--pipe",
-            str(CONFIG_TOOL), "--proxy", "-"]
+    return ["sudo", "-A", "-p", "", "systemd-run", f"--unit={unit}", "--collect", "--quiet",
+            str(CONFIG_TOOL), "--proxy", str(settings_file)]
 
 
-def apply_proxy(http: str, https: str, bypass: list[str], environment: dict[str, str]) -> subprocess.CompletedProcess:
-    """Apply the proxy. When it changes, aipod-config restarts the UI, so the caller may never see a result."""
+def expected_proxy(http: str, https: str) -> dict:
+    if http == "none":
+        return {"http": "", "https": ""}
+    return {"http": http or https, "https": https or http}
+
+
+def applied(http: str, https: str, bypass: list[str], path: Path = PROXY_ENV) -> bool:
+    current = read_proxy(path)
+    wanted = expected_proxy(http, https)
+    return (current["http"].rstrip("/") == wanted["http"].rstrip("/")
+            and current["https"].rstrip("/") == wanted["https"].rstrip("/")
+            and all(entry in current["no"] for entry in bypass))
+
+
+def apply_proxy(http: str, https: str, bypass: list[str], environment: dict[str, str],
+                settings_dir: Path | None = None) -> subprocess.CompletedProcess:
+    """Start the change. The settings file (it may hold proxy credentials) is private to this user and aipod-config
+    deletes it after reading; it is removed here when the unit could not be started."""
     http, https, bypass = validate(http, https, bypass)
-    return subprocess.run(apply_command(proxy_unit()), input=proxy_input(http, https, bypass), capture_output=True,
-                          text=True, timeout=120, check=False, env=environment)
+    descriptor, name = tempfile.mkstemp(prefix=".aipod-proxy-", dir=settings_dir)
+    settings_file = Path(name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(proxy_input(http, https, bypass))
+        started = subprocess.run(apply_command(proxy_unit(), settings_file), capture_output=True, text=True,
+                                 timeout=60, check=False, env=environment, stdin=subprocess.DEVNULL)
+    except BaseException:
+        settings_file.unlink(missing_ok=True)
+        raise
+    if started.returncode != 0:
+        settings_file.unlink(missing_ok=True)
+    return started
 
 
 def _addresses(node, found: list[str]) -> None:

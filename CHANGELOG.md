@@ -6,6 +6,11 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.1.58] - 2026-12-02
+
+### Fixed
+- Proxy settings: Apply failed with "Failed to start transient service unit: Connection reset by peer". Applying a changed proxy reloads systemd and restarts the UI, which reset the connection of the waiting `systemd-run`. The unit is now started without waiting, with the settings in a private file that `aipod-config --proxy` deletes after reading, and the dialog confirms the result from `/etc/aipod/proxy.env`.
+
 ## [0.1.57] - 2026-12-02
 
 ### Added

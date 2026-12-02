@@ -12,6 +12,7 @@ import re
 import shlex
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -377,20 +378,32 @@ def prompt(values):
     return values
 
 
+def read_proxy_file(path):
+    """Read the proxy settings the UI left for this run and delete the file (it may contain credentials)."""
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        with os.fdopen(descriptor, "r") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode) or os.fstat(stream.fileno()).st_size > 65536:
+                raise ValueError(f"{path} is not a regular settings file")
+            return stream.read()
+    finally:
+        Path(path).unlink(missing_ok=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--firstboot", action="store_true", help="non-interactive mode used by aipod-firstboot.service")
     group.add_argument("--env-file", type=Path, help="apply settings from a KEY=VALUE file")
     group.add_argument("--proxy", type=Path, metavar="FILE",
-                       help="apply only HTTP_PROXY/HTTPS_PROXY/NO_PROXY from a KEY=VALUE file, or '-' for stdin "
-                            "(used by the UI)")
+                       help="apply only HTTP_PROXY/HTTPS_PROXY/NO_PROXY from a KEY=VALUE file (deleted after it is "
+                            "read), or '-' for stdin")
     arguments = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("run as root, for example: sudo aipod-config")
     if arguments.proxy:
         try:
-            text = sys.stdin.read() if str(arguments.proxy) == "-" else arguments.proxy.read_text()
+            text = sys.stdin.read() if str(arguments.proxy) == "-" else read_proxy_file(arguments.proxy)
             apply_proxy_only(parse_env(text.splitlines()))
         except (OSError, ValueError) as error:
             print(f"Invalid proxy settings: {error}", file=sys.stderr)

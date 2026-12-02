@@ -60,13 +60,54 @@ class ApplianceProxyTests(unittest.TestCase):
                              {"http": "http://proxy.example.com:3128", "https": "http://proxy.example.com:3128",
                               "no": ["localhost", "10.1.1.5"]})
 
-    def test_apply_runs_in_a_transient_unit_with_the_proxy_on_stdin(self):
-        command = appliance_proxy.apply_command("aipod-proxy-20261202")
+    def test_apply_starts_a_transient_unit_without_waiting_and_without_secrets_in_the_command(self):
+        settings = Path("/tmp/.aipod-proxy-x")
+        command = appliance_proxy.apply_command("aipod-proxy-20261202", settings)
         self.assertEqual(command[:3], ["sudo", "-A", "-p"])
-        self.assertEqual(command[-3:], [str(appliance_proxy.CONFIG_TOOL), "--proxy", "-"])
-        self.assertNotIn("http://", " ".join(command))
+        self.assertEqual(command[-3:], [str(appliance_proxy.CONFIG_TOOL), "--proxy", str(settings)])
+        self.assertNotIn("--pipe", command)
+        self.assertNotIn("--wait", command)
         with self.assertRaises(ValueError):
-            appliance_proxy.apply_command("not-a-unit; rm")
+            appliance_proxy.apply_command("not-a-unit; rm", settings)
+
+    def test_settings_file_is_private_and_removed_when_the_unit_cannot_start(self):
+        seen = {}
+
+        def fake_run(command, **kwargs):
+            path = Path(command[-1])
+            seen["mode"] = path.stat().st_mode & 0o777
+            seen["text"] = path.read_text()
+            return type("Result", (), {"returncode": 1, "stderr": "denied", "stdout": ""})()
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(appliance_proxy.subprocess, "run", fake_run):
+            started = appliance_proxy.apply_proxy("http://user:p%40ss@proxy.example.com:3128", "", ["10.1.1.1"], {},
+                                                  Path(folder))
+            self.assertEqual(started.returncode, 1)
+            self.assertEqual(list(Path(folder).iterdir()), [])
+        self.assertEqual(seen["mode"], 0o600)
+        self.assertIn("HTTP_PROXY=http://user:p%40ss@proxy.example.com:3128", seen["text"])
+
+    def test_applied_compares_the_appliance_file_with_the_request(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "proxy.env"
+            self.assertTrue(appliance_proxy.applied("none", "none", [], path))
+            self.assertFalse(appliance_proxy.applied("http://proxy.example.com:3128", "", [], path))
+            path.write_text("HTTP_PROXY=http://proxy.example.com:3128\nHTTPS_PROXY=http://proxy.example.com:3128\n"
+                            "NO_PROXY=localhost,10.1.1.1\n")
+            self.assertTrue(appliance_proxy.applied("http://proxy.example.com:3128/", "", ["10.1.1.1"], path))
+            self.assertFalse(appliance_proxy.applied("http://proxy.example.com:3128", "", ["10.9.9.9"], path))
+            self.assertFalse(appliance_proxy.applied("none", "none", [], path))
+
+    def test_aipod_config_reads_then_deletes_the_settings_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "settings"
+            path.write_text("HTTP_PROXY=http://proxy.example.com:3128\n")
+            self.assertIn("HTTP_PROXY", aipod_config.read_proxy_file(path))
+            self.assertFalse(path.exists())
+            link = Path(folder) / "link"
+            link.symlink_to("/etc/hostname")
+            with self.assertRaises(OSError):
+                aipod_config.read_proxy_file(link)
 
     def test_device_addresses_come_from_the_inventory_and_host_vars(self):
         with tempfile.TemporaryDirectory() as folder:

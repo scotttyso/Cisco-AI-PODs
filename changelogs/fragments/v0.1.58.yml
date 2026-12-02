@@ -1,0 +1,6 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.58 - Fix applying proxy settings from the Automation UI
+
+bugfixes:
+  - Proxy settings Apply no longer fails with "Connection reset by peer"; the aipod-config unit is started without waiting and the result is confirmed from /etc/aipod/proxy.env
