@@ -53,9 +53,16 @@ AI_PODS_APP_DIR=~/automation-app ~/app-env/bin/python3 \
     ~/automation-app/scripts/automation_ui.py --create-user admin
 ```
 
-Enter and confirm a password of at least 12 characters directly in the terminal. Repeat `--create-user <username>` to add accounts or reset a password. Accounts use salted PBKDF2-SHA256 hashes in `users.json`; the file and automatically generated `.storage-secret` are permission-restricted to `0600`. There are no built-in default accounts.
+Enter and confirm a password of at least 12 characters directly in the terminal. Repeat `--create-user <username>` to reset a password (the account keeps its role; a new account is an administrator). Accounts use salted PBKDF2-SHA256 hashes in `users.json`; the file and automatically generated `.storage-secret` are permission-restricted to `0600`. There are no built-in default accounts.
 
-Signed-in users can select **Change password** in the header. The dialog verifies the current password and requires matching new passwords of at least 12 characters.
+Signed-in users open **Account settings** (the person icon in the header) and select **Change password**. The dialog verifies the current password and requires matching new passwords of at least 12 characters. Changing a password signs the account out of every other session.
+
+Administrators also see these items:
+
+- **User accounts**: create local users as **Administrator** (manage users and settings) or **Operator** (run the automation), and reset another local user's password. Accounts created before roles existed are administrators.
+- **Corporate sign-in (OIDC)**: enable Microsoft Entra ID sign-in. Register `https://<this-server>/auth/oidc/callback` as the redirect URI, enter the tenant's v2 issuer URL, client ID and client secret, and map Entra group object IDs to the Administrator and Operator roles. The client secret is encrypted with a key kept beside `users.json`. Local sign-in stays available for recovery.
+- **Proxy settings**: edit the appliance proxy and the hosts that bypass it (see the [automation appliance](../automation-appliance/README.md#proxy)).
+- **Check for software updates**.
 
 The UI uses the NiceGUI 3 upload API (`event.file.save()`), verified with version 3.17.1. Large ISO uploads are copied in chunks. Allow enough temporary and destination disk space for both the incoming upload and saved copy.
 

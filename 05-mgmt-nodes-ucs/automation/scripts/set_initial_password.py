@@ -5,17 +5,20 @@ Only hosts whose ``ucs.factory_default`` is true (the Factory default checkbox o
 changed. The new password comes from the environment variable named by ``ucs.cimc.pass_ref``. Hosts that already
 accept the new password are reported as done. Without ``--apply`` the script only reports the plan.
 
-After successfully changing the password, the ``factory_default`` flag is cleared in the inventory.
+After a password is changed (or already accepted) with ``--apply``, the host is listed in
+``<inventory-dir>/factory_default_done.json`` so the Claim Targets page clears its Factory default flag.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 import requests
-import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from shared.lib.redfish import Redfish, RedfishError, endpoints, password  # noqa: E402
@@ -23,6 +26,7 @@ from shared.lib.password_validation import validate_cimc_password, CIMCPasswordE
 
 FACTORY_PASSWORD = "password"
 REDFISH_ROLES = ("ucs-server", "hgx-node")
+RESULTS_FILE = "factory_default_done.json"
 
 
 def accepts(address: str, user: str, secret: str) -> bool:
@@ -33,22 +37,23 @@ def accepts(address: str, user: str, secret: str) -> bool:
         return False
 
 
-def clear_factory_default_flag(inventory_dir: Path, name: str) -> None:
-    """Clear the factory_default flag for a host in the inventory."""
-    host_vars_file = inventory_dir / "host_vars" / f"{name}.yml"
-    if not host_vars_file.is_file():
-        return
-    
-    data = yaml.safe_load(host_vars_file.read_text(encoding="utf-8")) or {}
-    if isinstance(data.get("ucs"), dict):
-        data["ucs"]["factory_default"] = False
-        host_vars_file.write_text(
-            yaml.safe_dump(data, sort_keys=False, default_flow_style=False),
-            encoding="utf-8"
-        )
+def record_done(inventory_dir: Path, names: list[str]) -> None:
+    """Add hosts to the results file the UI reads (replaced atomically so it never sees a partial file)."""
+    path = inventory_dir / RESULTS_FILE
+    try:
+        known = json.loads(path.read_text(encoding="utf-8")).get("hosts", [])
+    except (OSError, ValueError, AttributeError):
+        known = []
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{RESULTS_FILE}.", dir=inventory_dir)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump({"hosts": sorted({*known, *names})}, stream)
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
 
 
-def change(name: str, ucs: dict, inventory_dir: Path, apply: bool) -> str:
+def change(name: str, ucs: dict, apply: bool) -> str:
     cimc = ucs.get("cimc") or {}
     if not ucs.get("factory_default") or ucs.get("device_role") not in REDFISH_ROLES:
         return "skip: not marked factory default"
@@ -59,24 +64,21 @@ def change(name: str, ucs: dict, inventory_dir: Path, apply: bool) -> str:
     except CIMCPasswordError as e:
         return f"failed: {e}"
     if accepts(address, user, new):
-        if apply:
-            clear_factory_default_flag(inventory_dir, name)
         return "ok: already uses the vault password"
     client = Redfish(address, user, FACTORY_PASSWORD)
-    
-    # Try to get the account path. Some CMCs (like C8XX) require a password change before allowing account enumeration.
-    # For those, try common paths like /redfish/v1/AccountService/Accounts/1 (admin account).
     account_path = None
     try:
         accounts = [client.get(path) for path in client.members("/redfish/v1/AccountService/Accounts")]
         account = next((item for item in accounts if item.get("UserName") == user), None)
         if account:
             account_path = account["@odata.id"]
-    except RedfishError as e:
-        # If we get a PasswordChangeRequired error, try the standard admin account path
-        if "PasswordChangeRequired" in str(e) or user == "admin":
+    except RedfishError as error:
+        # A server with the factory password answers every request with 403 PasswordChangeRequired until account 1
+        # (admin) is patched, so the account list cannot be read.
+        if "HTTP 403" in str(error) and user == "admin":
             account_path = "/redfish/v1/AccountService/Accounts/1"
-    
+        else:
+            raise
     if not account_path:
         return f"failed: no account {user} on {address}"
     print(f"  {name}: {address} {account_path} ({user})", flush=True)
@@ -85,10 +87,7 @@ def change(name: str, ucs: dict, inventory_dir: Path, apply: bool) -> str:
     response = client.patch(account_path, {"Password": new})
     if response.status_code >= 400:
         return f"failed: HTTP {response.status_code} {response.text[:300]}"
-    success = accepts(address, user, new)
-    if success:
-        clear_factory_default_flag(inventory_dir, name)
-    return "ok: password changed" if success else "failed: the new password is not accepted"
+    return "ok: password changed" if accepts(address, user, new) else "failed: the new password is not accepted"
 
 
 def main() -> int:
@@ -102,15 +101,19 @@ def main() -> int:
     if not hosts:
         print("No targets are marked factory default on the Claim Targets page.")
         return 0
-    failures = 0
+    failures, done = 0, []
     print(("Changing" if args.apply else "Planning") + f" factory default passwords for {len(hosts)} hosts", flush=True)
     for name, ucs in hosts.items():
         try:
-            result = change(name, ucs, args.inventory_dir, args.apply)
+            result = change(name, ucs, args.apply)
         except (RedfishError, requests.RequestException, KeyError) as error:
             result = f"failed: {error}"
         failures += result.startswith("failed")
+        if args.apply and result.startswith("ok"):
+            done.append(name)
         print(f"{name:<28} {result}", flush=True)
+    if done:
+        record_done(args.inventory_dir, done)
     return 1 if failures else 0
 
 

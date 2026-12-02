@@ -28,7 +28,7 @@ class CredentialsPanelTest(unittest.TestCase):
     def test_password_minimum_is_reported_and_boundary_is_accepted(self):
         panel = object.__new__(panels.CredentialsPanel)
         field = panels.secret("fi_password", "Fabric Interconnect password",
-                              min_length=stage_inventory.UCS_PASSWORD_MIN)
+                              min_length=stage_inventory.FI_PASSWORD_MIN)
         panel.fields = lambda: [field]
         panel.inputs = {"fi_password": Mock(value="Ab1!xyz")}
         panel.context = Mock()

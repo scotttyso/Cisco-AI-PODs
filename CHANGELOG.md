@@ -6,6 +6,23 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.1.57] - 2026-12-02
+
+### Added
+- Automation UI: the header now has a single **Account settings** menu (Change password, User accounts, Corporate sign-in (OIDC), Proxy settings, Check for software updates) instead of separate buttons. The administrator-only items are hidden from operators.
+- Automation UI: multiple local accounts with **Administrator** and **Operator** roles. Administrators create users and reset other local users' passwords; changing or resetting a password signs that account out of its other sessions. Existing `users.json` accounts keep working and become administrators. Ported from Cisco-DC-Operations.
+- Automation UI: **Corporate sign-in (OIDC)** with Microsoft Entra ID. Entra group object IDs map to the Administrator and Operator roles, the client secret is stored encrypted, and local sign-in stays available for recovery. Requires `Authlib` (added to `scripts/requirements-webui.txt`; `aipod-update` installs it).
+- Automation UI: **Proxy settings** edits the appliance proxy and bypass list (`/etc/aipod/proxy.env`) and can add the inventory's device addresses to the bypass list, so CIMC and switch management addresses are reached directly instead of through the proxy. Applying runs the new `aipod-config --proxy -` through sudo in its own systemd unit and restarts the UI; it changes nothing but the proxy.
+- Sign-in attempts are limited to five per minute per client address.
+
+### Fixed
+- Change factory default passwords: Cisco C-Series servers answer `PasswordChangeRequired` (HTTP 403) to every request until the factory password is changed, so the script could not list accounts. It now changes the password of account 1 directly. Hosts it finishes are reported to the Claim Targets page, which clears their Factory default flag (the flag is stored with the Targets list, so editing the generated inventory was not enough).
+- The HGX BMC password field required 12 characters; it now follows the CIMC rule (8 to 20 characters).
+- The bundled schema was stamped with an older version than `VERSION`.
+
+### Changed
+- `aipod-config` seeds the first UI account through the new account store (the role of an existing account is kept).
+
 ## [0.1.55] - 2026-11-21
 
 ### Fixed

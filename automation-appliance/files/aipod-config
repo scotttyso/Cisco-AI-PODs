@@ -50,13 +50,16 @@ def output(*command):
 
 
 def read_env(path):
+    return parse_env(path.read_text().splitlines() if path.is_file() else [])
+
+
+def parse_env(lines):
     values = {}
-    if path.is_file():
-        for line in path.read_text().splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                key, value = line.split("=", 1)
-                values[key.strip().upper()] = " ".join(shlex.split(value))
+    for line in lines:
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            values[key.strip().upper()] = " ".join(shlex.split(value))
     return values
 
 
@@ -173,6 +176,16 @@ def validate_proxy(values):
     return {"http": (http or https).rstrip("/"), "https": (https or http).rstrip("/"), "no": extra}
 
 
+def apply_proxy_only(values):
+    """Change the proxy of a running appliance without touching its network, DNS, NTP or passwords."""
+    proxy = validate_proxy(values)
+    if proxy is None:
+        raise ValueError("HTTP_PROXY or HTTPS_PROXY is required ('none' removes the proxy)")
+    if proxy:
+        proxy["no"] = [*proxy["no"], *current_addresses()]
+    configure_proxy({"proxy": proxy, "fqdn": socket.getfqdn(), "ip_source": "DHCP"})
+
+
 def primary_device():
     for line in output("nmcli", "-t", "-f", "DEVICE,TYPE", "device").splitlines():
         device, _, kind = line.rpartition(":")
@@ -269,13 +282,10 @@ def configure_ntp(servers):
 
 def set_ui_admin(build, username, password):
     repo = build["REPO_DIR"]
-    code = ("import json, sys\n"
-            "from automation_ui import AUTH_FILE, AUTH_LOCK, password_hash, write_private_file\n"
+    code = ("import sys\n"
+            "from automation_ui import ACCOUNTS\n"
             "user, password = sys.stdin.read().split('\\n', 1)\n"
-            "with AUTH_LOCK:\n"
-            "    users = json.loads(AUTH_FILE.read_text()) if AUTH_FILE.exists() else {}\n"
-            "    users[user] = password_hash(password)\n"
-            "    write_private_file(AUTH_FILE, json.dumps(users))\n")
+            "ACCOUNTS.add_user(user, password)\n")
     run("runuser", "-u", build["APP_USER"], "--", "env", f"AI_PODS_APP_DIR={build['APP_STATE_DIR']}",
         f"PYTHONPATH={repo}/scripts", f"{repo}/.venv/bin/python3", "-c", code,
         input=f"{username}\n{password}", cwd=repo)
@@ -372,9 +382,21 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--firstboot", action="store_true", help="non-interactive mode used by aipod-firstboot.service")
     group.add_argument("--env-file", type=Path, help="apply settings from a KEY=VALUE file")
+    group.add_argument("--proxy", type=Path, metavar="FILE",
+                       help="apply only HTTP_PROXY/HTTPS_PROXY/NO_PROXY from a KEY=VALUE file, or '-' for stdin "
+                            "(used by the UI)")
     arguments = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("run as root, for example: sudo aipod-config")
+    if arguments.proxy:
+        try:
+            text = sys.stdin.read() if str(arguments.proxy) == "-" else arguments.proxy.read_text()
+            apply_proxy_only(parse_env(text.splitlines()))
+        except (OSError, ValueError) as error:
+            print(f"Invalid proxy settings: {error}", file=sys.stderr)
+            return 1
+        print("Proxy settings applied.")
+        return 0
     build = read_env(BUILD_ENV)
 
     if arguments.firstboot:

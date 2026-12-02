@@ -1,0 +1,16 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.57 - Automation UI accounts, corporate sign-in and proxy settings
+
+major_changes:
+  - Automation UI account menu with multiple local users (Administrator and Operator roles), password change and reset, and Microsoft Entra ID corporate sign-in (OIDC), ported from Cisco-DC-Operations
+  - Automation UI Proxy settings dialog that edits the appliance proxy and bypass list through the new aipod-config --proxy mode
+
+minor_changes:
+  - Change factory default passwords now handles C-Series servers that require a password change before any other request, and the Claim Targets page clears the Factory default flag of the hosts whose password was changed
+  - Authlib added to scripts/requirements-webui.txt
+  - aipod-config seeds the first UI account through the account store
+
+bugfixes:
+  - The HGX BMC password field now uses the CIMC 8 character minimum instead of 12
+  - The bundled schema is stamped with the release version

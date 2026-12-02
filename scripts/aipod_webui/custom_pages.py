@@ -482,6 +482,16 @@ def registration_form(handle) -> None:
 
         target_table()
 
+        def clear_completed_passwords() -> None:
+            cleared = si.clear_factory_default(model["targets"], si.consume_factory_results(context.output_dir))
+            if cleared:
+                persist(f"Cleared the factory default flag on {cleared} target{'s' if cleared != 1 else ''} "
+                        "whose password was changed")
+                target_table.refresh()
+
+        # The password job runs in a separate process; it leaves a results file for this page to apply.
+        ui.timer(3.0, clear_completed_passwords)
+
         def set_factory_default_bulk() -> None:
             redfish_targets = [item for item in model["targets"] if item.get("role") in si.REDFISH_ROLES]
             if not redfish_targets:

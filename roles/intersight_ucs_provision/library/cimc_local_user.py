@@ -141,7 +141,7 @@ try:
     import sys
     from pathlib import Path
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    
+
     from module_utils.shared.lib.redfish import Redfish, RedfishError
     from module_utils.shared.lib.user_management import (
         create_user, update_user, delete_user, list_users, get_user,
@@ -212,7 +212,7 @@ def main():
                     path, account = existing
                     # Update existing user
                     try:
-                        update_user(client, path, password=user_password, 
+                        update_user(client, path, password=user_password,
                                   enabled=enabled, role=role)
                         result["user"] = {"username": user, "role": role, "enabled": enabled}
                         result["changed"] = True

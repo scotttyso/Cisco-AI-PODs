@@ -8,6 +8,7 @@ of the lab examples, and reports which vault keys each stage needs.
 """
 
 import ipaddress
+import json
 import re
 from pathlib import Path
 
@@ -118,7 +119,7 @@ DEFAULT_ORGANIZATION = {"organization": "default", "resource_group": "default"}
 CIMC_PASSWORD_MIN = 8
 HGX_PASSWORD_MIN = 8
 FI_PASSWORD_MIN = 8
-FACTORY_PASSWORD_MIN = 12  # Cisco CIMC strong password policy requirement
+FACTORY_PASSWORD_MIN = CIMC_PASSWORD_MIN
 
 
 def organizations(state: dict | None = None) -> list[dict]:
@@ -152,6 +153,32 @@ def missing_targets(rows: list[dict], targets: list[dict]) -> list[dict]:
     """Inventory rows with a target role that are not in the list yet."""
     known = {host_key(item["hostname"]) for item in targets}
     return [target_from_row(row) for row in by_role(rows, *TARGET_ROLES) if host_key(row["hostname"]) not in known]
+
+
+FACTORY_RESULTS = "factory_default_done.json"
+
+
+def consume_factory_results(output_dir: Path) -> set[str]:
+    """Hosts whose factory default password was changed (written by set_initial_password.py --apply); the file is
+    removed once read so each result is applied once."""
+    path = Path(output_dir) / "inventory" / FACTORY_RESULTS
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        path.unlink()
+    except (OSError, ValueError):
+        return set()
+    hosts = data.get("hosts") if isinstance(data, dict) else None
+    return {str(name) for name in hosts} if isinstance(hosts, list) else set()
+
+
+def clear_factory_default(targets: list[dict], hosts: set[str]) -> int:
+    """Clear the factory default flag of the targets whose inventory host is in ``hosts``; returns how many."""
+    cleared = 0
+    for target in targets:
+        if target.get("factory_default") and host_key(target["hostname"]) in hosts:
+            target["factory_default"] = False
+            cleared += 1
+    return cleared
 
 
 def target_claimable(target: dict) -> bool:

@@ -1,4 +1,3 @@
-import json
 import sys
 import tempfile
 import unittest
@@ -11,23 +10,6 @@ import automation_ui as web
 
 
 class AutomationUiTests(unittest.TestCase):
-    def test_password_change(self):
-        with tempfile.TemporaryDirectory() as folder, patch.object(web, "AUTH_FILE", Path(folder) / "users.json"):
-            users = {"test": web.password_hash("original-password-123"), "other": web.password_hash("other-password-123")}
-            web.write_private_file(web.AUTH_FILE, json.dumps(users))
-            for current, new, confirmation in (("wrong", "replacement-password-123", "replacement-password-123"),
-                                               ("original-password-123", "short", "short"),
-                                               ("original-password-123", "replacement-password-123", "mismatch")):
-                with self.assertRaises(ValueError):
-                    web.change_password("test", current, new, confirmation)
-                self.assertEqual(json.loads(web.AUTH_FILE.read_text()), users)
-            web.change_password("test", "original-password-123", "replacement-password-123", "replacement-password-123")
-            updated = json.loads(web.AUTH_FILE.read_text())
-            self.assertTrue(web.password_matches("replacement-password-123", updated["test"]))
-            self.assertFalse(web.password_matches("original-password-123", updated["test"]))
-            self.assertEqual(users["other"], updated["other"])
-            self.assertEqual(web.AUTH_FILE.stat().st_mode & 0o777, 0o600)
-
     def test_media_paths_and_listing(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(web, "MEDIA_DIR", Path(folder)):
             for name in ("../outside.iso", "/tmp/outside.iso", "folder/file.iso", "folder\\file.iso", ".upload.part", ""):

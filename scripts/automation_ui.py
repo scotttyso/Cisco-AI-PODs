@@ -5,8 +5,6 @@ import argparse
 import asyncio
 import ipaddress
 import getpass
-import hashlib
-import hmac
 import json
 import os
 import re
@@ -15,6 +13,7 @@ import subprocess
 import tempfile
 import sys
 import threading
+import time
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +21,8 @@ from urllib.parse import quote
 from uuid import uuid4
 
 import requests
+from fastapi import Request
+from fastapi.responses import RedirectResponse
 from nicegui import app, run, ui
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
@@ -36,12 +37,14 @@ from release_updates import (  # noqa: E402
     install_instructions, installed_version, latest_release, latest_update_log, launch_update, update_unit,
     updater_available,
 )
-from aipod_webui import pages, seeds  # noqa: E402
+from aipod_webui import appliance_proxy, pages, seeds  # noqa: E402
+from aipod_webui.accounts import AccountStore, password_hash  # noqa: E402,F401
 from aipod_webui.dhcp_model import DEFAULT_BOOTSTRAP_NETWORK, host_interfaces  # noqa: E402
 from aipod_webui.environments import (  # noqa: E402
     GIT_TOKEN, REPO_PASSWORD, EnvironmentManager, EnvironmentProblem, GitSettings, check_name, describe, read_active, repository_visibility,
 )
 from aipod_webui.jobs import JobManager  # noqa: E402
+from aipod_webui.oidc import OIDCLoginError, create_oidc_client, role_from_claims  # noqa: E402
 from aipod_webui.panels import (  # noqa: E402
     Action, CredentialsPanel, JobConsole, UiContext, ask_sudo_password, sudo_environment,
 )
@@ -75,7 +78,10 @@ LDAP_INPUTS = (("url", "LDAP URL", "ldaps://ad.example.com:636"), ("base_dn", "B
                ("base_dn_groups", "Groups base DN (optional)", "OU=Groups,DC=example,DC=com"))
 LDAP_FIELDS = tuple(name for name, _unused_value, _unused_value in LDAP_INPUTS)
 AUTH_FILE = APP_DIR / "users.json"
+# Already-installed aipod-config releases seed the first account by importing these names.
 AUTH_LOCK = threading.Lock()
+ACCOUNTS = AccountStore(AUTH_FILE, APP_DIR / "oidc.json", APP_DIR / ".oidc-key")
+LOGIN_ATTEMPTS: dict[str, list[float]] = {}
 MEDIA_LOCK = asyncio.Lock()
 
 CSS = """
@@ -163,23 +169,6 @@ body {font-family:'Public Sans',sans-serif;background:var(--workspace);color:var
 """
 
 
-def password_hash(password: str) -> str:
-    salt = secrets.token_hex(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 600000).hex()
-    return f"pbkdf2_sha256$600000${salt}${digest}"
-
-
-def password_matches(password: str, encoded: str) -> bool:
-    try:
-        algorithm, iterations, salt, expected = encoded.split("$")
-        if algorithm != "pbkdf2_sha256":
-            return False
-        actual = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), int(iterations)).hex()
-        return hmac.compare_digest(actual, expected)
-    except (ValueError, TypeError):
-        return False
-
-
 def write_private_file(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
@@ -192,19 +181,25 @@ def write_private_file(path: Path, content: str) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def change_password(username: str, current: str, new: str, confirmation: str) -> None:
-    if len(new) < 12:
-        raise ValueError("The new password must contain at least 12 characters")
-    if new != confirmation:
-        raise ValueError("New passwords do not match")
-    with AUTH_LOCK:
-        users = json.loads(AUTH_FILE.read_text(encoding="utf-8"))
-        if not password_matches(current, users.get(username, "")):
-            raise ValueError("Current password is incorrect")
-        if password_matches(new, users[username]):
-            raise ValueError("Choose a different password")
-        users[username] = password_hash(new)
-        write_private_file(AUTH_FILE, json.dumps(users))
+def session_account() -> dict:
+    """The signed-in account, or {} once it was removed or its password or role changed since sign-in."""
+    storage = app.storage.user
+    if not storage.get("authenticated", False):
+        return {}
+    account = ACCOUNTS.user(storage.get("username", ""))
+    if not account or storage.get("auth_version") != account["auth_version"]:
+        storage.update(authenticated=False, username="")
+        return {}
+    return account
+
+
+def start_session(account: dict, method: str) -> None:
+    app.storage.user.update(authenticated=True, username=account["username"], auth_version=account["auth_version"],
+                            display_name=account.get("display_name") or account["username"], auth_method=method)
+
+
+def notify_problem(error) -> None:
+    ui.notify(str(error), type="negative", multi_line=True)
 
 
 def password_dialog():
@@ -216,14 +211,17 @@ def password_dialog():
 
         async def save():
             try:
-                await run.io_bound(change_password, app.storage.user["username"], current.value or "", new.value or "", confirmation.value or "")
-                current.set_value("")
-                new.set_value("")
-                confirmation.set_value("")
+                username = session_account().get("username")
+                if not username:
+                    raise ValueError("Session expired; sign in again")
+                values = (current.value or "", new.value or "", confirmation.value or "")
+                for field in (current, new, confirmation):
+                    field.set_value("")
+                app.storage.user["auth_version"] = await run.io_bound(ACCOUNTS.change_password, username, *values)
                 dialog.close()
-                ui.notify("Password changed", type="positive")
+                ui.notify("Password changed; other sessions must sign in again", type="positive")
             except (OSError, ValueError) as error:
-                ui.notify(str(error), type="negative")
+                notify_problem(error)
 
         with ui.row().classes("w-full justify-end"):
             ui.button("Cancel", on_click=dialog.close).props("flat")
@@ -232,95 +230,216 @@ def password_dialog():
 
 
 def proxy_dialog():
-    """Configure HTTP/HTTPS proxy settings for the deployment environment."""
-    with ui.dialog() as dialog, ui.card().classes("dialog-surface").style("width:min(600px,94vw)"):
-        ui.label("Proxy Settings").classes("section-title")
-        ui.label("Configure HTTP/HTTPS proxy for Ansible and Python scripts").classes("muted text-sm")
-        
-        # Get current proxy settings from the active environment
-        env_manager = ENVIRONMENTS
-        active_env = read_active(app.storage.user, env_manager)
-        env_ctx = env_manager.context(active_env)
-        
-        try:
-            current_settings = env_ctx.store.shared_services() or {}
-            proxy_settings = current_settings.get("proxy_servers", {})
-        except Exception:
-            proxy_settings = {}
-        
-        with ui.element("div").classes("w-full gap-3").style("display:flex;flex-direction:column"):
-            http_proxy = ui.input("HTTP proxy URL", value=proxy_settings.get("http_proxy", "")).props("outlined").classes("w-full").tooltip("e.g., http://proxy.example.com:8080")
-            https_proxy = ui.input("HTTPS proxy URL", value=proxy_settings.get("https_proxy", "")).props("outlined").classes("w-full").tooltip("e.g., http://proxy.example.com:8080")
-            
-            ui.label("Authentication (optional)").classes("text-sm font-semibold mt-3")
-            proxy_user = ui.input("Proxy username", value=proxy_settings.get("username", "")).props("outlined").classes("w-full")
-            proxy_pass = ui.input("Proxy password", password=True, password_toggle_button=True).props("outlined autocomplete=new-password").classes("w-full")
-            
-            ui.label("No-Proxy (bypass list)").classes("text-sm font-semibold mt-3")
-            ui.label("Hosts/domains that should bypass the proxy (comma or newline separated)").classes("muted text-xs")
-            no_proxy_text = ui.textarea(value="\n".join(proxy_settings.get("no_proxy", []))).props("outlined rows=4").classes("w-full")
-            
-            ui.label("Common entries to add:").classes("text-xs muted mt-2")
-            with ui.row().classes("gap-1"):
-                async def add_recommended():
-                    current = set(no_proxy_text.value.split())
-                    recommended = {"localhost", "127.0.0.1", ".cluster.local", ".svc.cluster.local", "198.18.0.0/16"}
-                    merged = sorted(current | recommended)
-                    no_proxy_text.set_value("\n".join(merged))
-                
-                ui.button("Add recommended", on_click=add_recommended).props("outline dense")
-                ui.button("Clear", on_click=lambda: no_proxy_text.set_value("")).props("outline dense negative")
-        
-        async def save_proxy():
+    """Edit the appliance proxy that curl, git, pip, Ansible and every automation job inherit."""
+    if session_account().get("role") != "admin":
+        ui.notify("Administrator access is required to change the proxy", type="negative")
+        return
+    current = appliance_proxy.read_proxy()
+    context = ENVIRONMENTS.context(read_active(app.storage.user, ENVIRONMENTS))
+    with ui.dialog() as dialog, ui.card().classes("dialog-surface").style("width:min(640px,94vw);max-width:640px"):
+        ui.label("Proxy settings").classes("section-title")
+        ui.label("Proxy used by this server for curl, git, pip, Ansible and every automation job. Add the devices "
+                 "on the management network to the bypass list so they are reached directly.").classes("muted text-sm")
+        if not appliance_proxy.available():
+            ui.label("This server is not a standard appliance install (no /usr/local/sbin/aipod-config). Run "
+                     "'sudo aipod-config' on the server, or set the proxy in its environment.").classes(
+                "text-negative text-sm")
+        http = ui.input("HTTP proxy URL", value=current["http"], placeholder="http://proxy.example.com:3128").props(
+            "outlined").classes("w-full")
+        https = ui.input("HTTPS proxy URL (blank uses the HTTP proxy)", value=current["https"]).props(
+            "outlined").classes("w-full")
+        bypass = ui.textarea("Hosts that bypass the proxy", value="\n".join(current["no"]),
+                             placeholder="One host, IP address, or domain (such as .example.com) per line").props(
+            "outlined autogrow").classes("w-full")
+        ui.label("The appliance's own names and addresses are always added. Ansible matches exact hosts and domain "
+                 "suffixes only, so list devices individually rather than as network ranges.").classes("muted text-xs")
+
+        def add_entries(entries, label):
+            known = appliance_proxy.split_entries(bypass.value)
+            added = [entry for entry in entries if entry not in known]
+            bypass.set_value("\n".join(known + added))
+            ui.notify(f"Added {len(added)} {label}" if added else f"No new {label} to add", type="info")
+
+        def add_recommended():
+            domain = (context.store.shared_services().get("domain_name") or "").strip(".")
+            add_entries([*RECOMMENDED_NO_PROXY, *([f".{domain}"] if domain else [])], "recommended entries")
+
+        def add_devices():
+            addresses = appliance_proxy.management_addresses(context.output_dir / "inventory", context.store.inventory())
+            add_entries(addresses, "device addresses")
+
+        with ui.row().classes("w-full gap-2"):
+            ui.button("Add recommended", icon="playlist_add", on_click=add_recommended).props("outline dense")
+            ui.button("Add device addresses", icon="router", on_click=add_devices).props("outline dense").tooltip(
+                "Addresses from the initial inventory and the generated device inventory of this environment")
+
+        async def apply(remove: bool = False):
+            values = ("none", "none") if remove else (http.value or "", https.value or "")
+            entries = appliance_proxy.split_entries(bypass.value)
             try:
-                # Get current shared services
-                settings = env_ctx.store.shared_services() or {}
-                
-                # Build proxy settings
-                proxy_config = {}
-                if http_proxy.value:
-                    proxy_config["http_proxy"] = http_proxy.value
-                if https_proxy.value:
-                    proxy_config["https_proxy"] = https_proxy.value
-                if proxy_user.value:
-                    proxy_config["username"] = proxy_user.value
-                if proxy_pass.value:
-                    # Note: password will be stored in vault, not plain text
-                    # For now, we store it as reference - actual implementation depends on vault integration
-                    proxy_config["password"] = "vault_proxy_password"  # Placeholder
-                
-                # Parse no_proxy list
-                no_proxy_list = [line.strip() for line in no_proxy_text.value.split() if line.strip()]
-                if no_proxy_list:
-                    proxy_config["no_proxy"] = no_proxy_list
-                
-                # Update shared services
-                if proxy_config:
-                    settings["proxy_servers"] = proxy_config
-                elif "proxy_servers" in settings:
-                    del settings["proxy_servers"]
-                
-                # Save to environment
-                env_ctx.store.save_shared_services(settings)
-                
-                # Store proxy password in vault if provided
-                if proxy_pass.value:
-                    try:
-                        vault = env_ctx.vault
-                        if vault:
-                            vault.set("proxy_password", proxy_pass.value)
-                    except Exception as e:
-                        ui.notify(f"Warning: Could not save proxy password to vault: {e}", type="warning")
-                
-                dialog.close()
-                ui.notify("Proxy settings saved", type="positive")
-            except Exception as e:
-                ui.notify(f"Error saving proxy settings: {e}", type="negative")
-        
-        with ui.row().classes("w-full justify-end gap-2 mt-4"):
+                appliance_proxy.validate(*values, entries)
+                busy = JobManager.all_running()
+                if busy:
+                    ui.notify("Wait for these jobs to finish first: " + ", ".join(f"{job.page}: {job.label}" for job in busy),
+                              type="warning", multi_line=True)
+                    return
+                password = await ask_sudo_password(
+                    "Apply proxy settings",
+                    "Applying a changed proxy restarts the automation UI; everyone signed in reconnects after a few seconds.")
+                if password is None:
+                    return
+                started = await run.io_bound(appliance_proxy.apply_proxy, *values, entries,
+                                             {**os.environ, **sudo_environment(password)})
+            except (OSError, subprocess.SubprocessError, ValueError) as error:
+                notify_problem(error)
+                return
+            if started.returncode != 0:
+                notify_problem((started.stderr or started.stdout).strip()[-800:] or "aipod-config failed")
+                return
+            dialog.close()
+            ui.notify("Proxy settings applied", type="positive")
+
+        with ui.row().classes("w-full justify-end gap-2"):
+            ui.button("Remove proxy", icon="delete", on_click=lambda: apply(True)).props("flat color=negative")
             ui.button("Cancel", on_click=dialog.close).props("flat")
-            ui.button("Save", icon="save", on_click=save_proxy)
-    
+            ui.button("Apply", icon="save", on_click=lambda: apply(False)).props(
+                "" if appliance_proxy.available() else "disable")
+    dialog.open()
+
+
+def users_dialog():
+    actor = session_account().get("username", "")
+    try:
+        accounts = ACCOUNTS.users(actor)
+    except ValueError as error:
+        notify_problem(error)
+        return
+    with ui.dialog() as dialog, ui.card().classes("dialog-surface").style(
+            "width:min(640px,94vw);max-width:640px;max-height:90vh;overflow-y:auto"):
+        with ui.row().classes("w-full items-center"):
+            ui.label("User accounts").classes("section-title")
+            ui.space()
+            ui.button(icon="close", on_click=dialog.close).props("flat round").tooltip("Close")
+        table = ui.table(columns=[{"name": name, "label": label, "field": name, "align": "left"}
+                                  for name, label in (("username", "Username"), ("role", "Role"), ("sign_in", "Sign-in"))],
+                         rows=accounts, row_key="username", pagination=10).classes("w-full")
+        ui.label("Administrators manage users and settings; operators run the automation.").classes("muted text-xs")
+        ui.label("Create user").classes("section-title mt-4")
+        username = ui.input("New username").props("outlined autocomplete=off").classes("w-full")
+        role = ui.select({"operator": "Operator", "admin": "Administrator"}, value="operator", label="Role").props(
+            "outlined").classes("w-full")
+        password = ui.input("Initial password", password=True, password_toggle_button=True).props(
+            "outlined autocomplete=new-password").classes("w-full")
+        confirmation = ui.input("Confirm initial password", password=True).props(
+            "outlined autocomplete=new-password").classes("w-full")
+
+        def refresh():
+            table.rows = ACCOUNTS.users(actor)
+            table.update()
+            reset_username.set_options([row["username"] for row in table.rows
+                                        if row["username"] != actor and row["sign_in"] == "Local"])
+
+        async def create():
+            secret, matches = password.value or "", (password.value or "") == (confirmation.value or "")
+            password.set_value("")
+            confirmation.set_value("")
+            try:
+                if not matches:
+                    raise ValueError("Passwords do not match")
+                await run.io_bound(ACCOUNTS.create_user, actor, username.value or "", secret, role.value)
+                refresh()
+                username.set_value("")
+                ui.notify("User created", type="positive")
+            except ValueError as error:
+                notify_problem(error)
+
+        ui.button("Create user", icon="person_add", on_click=create)
+        ui.label("Reset another user's password").classes("section-title mt-4")
+        ui.label("Local accounts only; corporate passwords are managed by the identity provider. All sessions of "
+                 "the selected user must sign in again.").classes("muted text-xs")
+        reset_username = ui.select([row["username"] for row in accounts
+                                    if row["username"] != actor and row["sign_in"] == "Local"],
+                                   label="User account").props("outlined").classes("w-full")
+        reset_new = ui.input("New password", password=True, password_toggle_button=True).props(
+            "outlined autocomplete=new-password").classes("w-full")
+        reset_confirmation = ui.input("Confirm new password", password=True, password_toggle_button=True).props(
+            "outlined autocomplete=new-password").classes("w-full")
+
+        async def reset():
+            target, values = reset_username.value or "", (reset_new.value or "", reset_confirmation.value or "")
+            reset_new.set_value("")
+            reset_confirmation.set_value("")
+            try:
+                if not target:
+                    raise ValueError("Select a user account to reset")
+                await run.io_bound(ACCOUNTS.reset_password, actor, target, *values)
+                dialog.close()
+                ui.notify(f"Password reset for {target}; their sessions must sign in again", type="positive")
+            except ValueError as error:
+                notify_problem(error)
+
+        ui.button("Reset password", icon="lock_reset", on_click=reset)
+    dialog.open()
+
+
+def oidc_settings_dialog():
+    if session_account().get("role") != "admin":
+        ui.notify("Administrator access is required to configure corporate sign-in", type="negative")
+        return
+    actor = app.storage.user["username"]
+    config = ACCOUNTS.oidc_settings()
+    with ui.dialog() as dialog, ui.card().classes("dialog-surface").style(
+            "width:min(640px,94vw);max-width:640px;max-height:90vh;overflow-y:auto"):
+        ui.label("Corporate sign-in (OIDC)").classes("section-title")
+        ui.label("Configure a tenant-specific Entra v2 issuer and map exact groups claim IDs to application roles."
+                 ).classes("muted text-sm")
+        with ui.expansion("Entra application setup help", icon="help_outline").classes("w-full"):
+            ui.markdown("""
+There is no SAML metadata file for this OIDC setup. Send the identity team:
+
+- **Application type:** Web / OpenID Connect, single tenant.
+- **Redirect URI:** `https://<this-server>/auth/oidc/callback` (use the exact browser-visible hostname and port).
+- **Scopes:** `openid profile email`.
+- **ID token claims:** emit assigned **group object IDs** in the `groups` claim. Group-overage responses are denied.
+
+They return the tenant-specific v2 **issuer URL**, the **application (client) ID**, and a **client secret**. The
+secret is encrypted on this server. Endpoints are discovered from `<issuer>/.well-known/openid-configuration`.
+""").classes("w-full")
+        enabled = ui.switch("Enable corporate OIDC sign-in", value=config["enabled"])
+        issuer = ui.input("OIDC issuer URL", value=config["issuer"],
+                          placeholder="https://login.microsoftonline.com/<tenant-id>/v2.0").props(
+            "outlined").classes("w-full")
+        client_id = ui.input("Application (client) ID", value=config["client_id"]).props("outlined").classes("w-full")
+        client_secret = ui.input("Client secret", password=True, password_toggle_button=True,
+                                 placeholder="Leave blank to keep the saved secret").props(
+            "outlined autocomplete=new-password").classes("w-full")
+        ui.label("A secret is saved." if config["client_secret_saved"] else "No secret is saved yet.").classes(
+            "muted text-xs")
+        admin_groups = ui.textarea("Group IDs mapped to Administrator", value="\n".join(config["admin_groups"]),
+                                   placeholder="One Entra group object ID per line").props(
+            "outlined autogrow").classes("w-full")
+        operator_groups = ui.textarea("Group IDs mapped to Operator", value="\n".join(config["operator_groups"]),
+                                      placeholder="One Entra group object ID per line").props(
+            "outlined autogrow").classes("w-full")
+        ui.label("Local password sign-in stays available for recovery.").classes("muted text-xs")
+
+        async def save():
+            secret = client_secret.value or ""
+            client_secret.set_value("")
+            try:
+                saved = await run.io_bound(
+                    ACCOUNTS.save_oidc_settings, actor, issuer.value or "", client_id.value or "", secret,
+                    admin_groups.value or "", operator_groups.value or "", bool(enabled.value))
+            except ValueError as error:
+                notify_problem(error)
+                return
+            ui.notify("Corporate sign-in settings saved" if saved["enabled"]
+                      else "Corporate sign-in disabled; local login remains available", type="positive")
+            dialog.close()
+
+        with ui.row().classes("w-full justify-end"):
+            ui.button("Cancel", on_click=dialog.close).props("flat")
+            ui.button("Save OIDC settings", icon="save", on_click=save)
     dialog.open()
 
 
@@ -600,8 +719,8 @@ def configure_theme():
 
 
 @ui.page("/login")
-def login_page():
-    if app.storage.user.get("authenticated", False):
+def login_page(request: Request):
+    if session_account():
         ui.navigate.to("/")
         return
     with ui.header().classes("topbar"):
@@ -614,23 +733,80 @@ def login_page():
         with ui.column().classes("login-form"):
             ui.icon("account_circle", size="38px").style("color:var(--accent)")
             ui.label("Sign in").classes("login-title")
+            oidc_error = request.session.pop("oidc_error", "")
+            if oidc_error:
+                ui.label(oidc_error).classes("text-negative text-sm")
+            if ACCOUNTS.oidc_settings()["enabled"]:
+                ui.button("Sign in with corporate account", icon="badge",
+                          on_click=lambda: ui.navigate.to("/auth/oidc/login")).props("outline").classes("w-full")
             username = ui.input("Username").props("outlined autocomplete=username").classes("w-full")
             password = ui.input("Password", password=True, password_toggle_button=True).props("outlined autocomplete=current-password").classes("w-full")
 
             async def login():
-                try:
-                    users = json.loads(AUTH_FILE.read_text(encoding="utf-8"))
-                    valid = await run.io_bound(password_matches, password.value or "", users.get(username.value, ""))
-                except (OSError, ValueError):
-                    valid = False
-                if valid:
-                    app.storage.user.update(authenticated=True, username=username.value)
+                client = request.client.host if request.client else "unknown"
+                recent = [stamp for stamp in LOGIN_ATTEMPTS.get(client, []) if time.monotonic() - stamp < 60]
+                LOGIN_ATTEMPTS[client] = recent
+                if len(recent) >= 5:
+                    password.set_value("")
+                    ui.notify("Too many sign-in attempts; try again in a minute", type="negative")
+                    return
+                recent.append(time.monotonic())
+                name, secret = (username.value or "").strip(), password.value or ""
+                password.set_value("")
+                account = await run.io_bound(ACCOUNTS.login_account, name, secret)
+                if account:
+                    LOGIN_ATTEMPTS.pop(client, None)
+                    start_session(account, "local")
                     ui.navigate.to("/")
                 else:
                     ui.notify("Invalid username or password", type="negative")
 
             password.on("keydown.enter", login)
             ui.button("Sign in", icon="login", on_click=login).classes("w-full mt-3")
+
+
+@app.get("/auth/oidc/login")
+async def oidc_login(request: Request):
+    config = ACCOUNTS.oidc_settings()
+    if not config["enabled"]:
+        request.session["oidc_error"] = "Corporate sign-in is not enabled."
+        return RedirectResponse("/login", status_code=303)
+    try:
+        client = create_oidc_client(config, ACCOUNTS.oidc_client_secret())
+        return await client.authorize_redirect(request, str(request.url_for("oidc_callback")))
+    except Exception:
+        request.session["oidc_error"] = "Unable to start corporate sign-in; verify the OIDC settings."
+        return RedirectResponse("/login", status_code=303)
+
+
+@app.get("/auth/oidc/callback", name="oidc_callback")
+async def oidc_callback(request: Request):
+    try:
+        config = ACCOUNTS.oidc_settings()
+        if not config["enabled"]:
+            raise OIDCLoginError("Corporate sign-in is not enabled")
+        client = create_oidc_client(config, ACCOUNTS.oidc_client_secret())
+        token = await client.authorize_access_token(request)
+        claims = token.get("userinfo")
+        if not isinstance(claims, dict):
+            raise OIDCLoginError("The identity provider did not return a validated ID token")
+        issuer = str(claims.get("iss", "")).rstrip("/")
+        if issuer != config["issuer"].rstrip("/"):
+            raise OIDCLoginError("The identity provider issuer does not match the configured tenant")
+        role = role_from_claims(claims, config)
+        preferred_username = str(claims.get("preferred_username") or claims.get("email") or "")
+        account = await run.io_bound(ACCOUNTS.login_oidc, issuer, str(claims.get("sub", "")), preferred_username,
+                                     str(claims.get("name") or preferred_username), role)
+        app.storage.user.clear()
+        start_session(account, "oidc")
+        request.session.pop("oidc_error", None)
+        return RedirectResponse("/", status_code=303)
+    except OIDCLoginError as error:
+        message = str(error)
+    except Exception:
+        message = "Corporate sign-in failed; verify the tenant configuration and required group claims."
+    request.session["oidc_error"] = message
+    return RedirectResponse("/login", status_code=303)
 
 
 def environment_section(active):
@@ -751,7 +927,8 @@ def git_section():
 
 @ui.page("/")
 def workspace_page():
-    if not app.storage.user.get("authenticated", False):
+    account = session_account()
+    if not account:
         ui.navigate.to("/login")
         return
     add_head()
@@ -772,7 +949,7 @@ def workspace_page():
     ldap_inputs = {}
 
     def logout():
-        app.storage.user.update(authenticated=False, username="")
+        app.storage.user.update(authenticated=False, username="", auth_version=None)
         ui.navigate.to("/login")
 
     def switch_environment(name):
@@ -809,11 +986,17 @@ def workspace_page():
                       on_change=lambda event: switch_environment(event.value)).props(
                 "dense dark standout options-dense").classes("environment-select").tooltip(
                 "Active environment: every page reads and saves this environment's files and vault")
-            ui.label(app.storage.user["username"]).classes("account-name")
+            ui.label(app.storage.user.get("display_name") or account["username"]).classes("account-name")
             configure_theme()
-            ui.button(icon="settings_ethernet", on_click=proxy_dialog).props("flat round").tooltip("Configure proxy settings")
-            ui.button(icon="system_update", on_click=updates_dialog).props("flat round").tooltip("Check for software updates")
-            ui.button(icon="manage_accounts", on_click=password_dialog).props("flat round").tooltip("Change password")
+            with ui.button(icon="manage_accounts").props('flat round aria-label="Account settings"'):
+                ui.tooltip("Account settings")
+                with ui.menu():
+                    ui.menu_item("Change password", on_click=password_dialog)
+                    if account["role"] == "admin":
+                        ui.menu_item("User accounts", on_click=users_dialog)
+                        ui.menu_item("Corporate sign-in (OIDC)", on_click=oidc_settings_dialog)
+                        ui.menu_item("Proxy settings", on_click=proxy_dialog)
+                        ui.menu_item("Check for software updates", on_click=updates_dialog)
             ui.button(icon="logout", on_click=logout).props("flat round").tooltip("Sign out")
 
     async def current_rows():
@@ -1329,18 +1512,17 @@ def main():
     parser.add_argument("--create-user", help="Create or update an account with a prompted password")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--secure-cookies", action="store_true", help="Require HTTPS for the sign-in session cookie")
     arguments = parser.parse_args()
     APP_DIR.mkdir(parents=True, exist_ok=True)
     if arguments.create_user:
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", arguments.create_user):
-            parser.error("Username must contain only letters, numbers, underscores or hyphens")
         password = getpass.getpass("Password: ")
-        if len(password) < 12 or password != getpass.getpass("Confirm password: "):
-            parser.error("Passwords must match and contain at least 12 characters")
-        with AUTH_LOCK:
-            users = json.loads(AUTH_FILE.read_text()) if AUTH_FILE.exists() else {}
-            users[arguments.create_user] = password_hash(password)
-            write_private_file(AUTH_FILE, json.dumps(users))
+        if password != getpass.getpass("Confirm password: "):
+            parser.error("Passwords do not match")
+        try:
+            ACCOUNTS.add_user(arguments.create_user, password)
+        except ValueError as error:
+            parser.error(str(error))
         print(f"Updated account: {arguments.create_user}")
         return
     MEDIA_DIR.mkdir(parents=True, exist_ok=True)
@@ -1353,7 +1535,8 @@ def main():
     register_static(BUNDLED_SCHEMA)
     ui.add_css(CSS, shared=True)
     ui.run(host=arguments.host, port=arguments.port, storage_secret=secret_file.read_text().strip(),
-           title="Cisco AI PODs", show=False, reload=False)
+           title="Cisco AI PODs", show=False, reload=False,
+           session_middleware_kwargs={"https_only": arguments.secure_cookies})
 
 
 if __name__ == "__main__":
