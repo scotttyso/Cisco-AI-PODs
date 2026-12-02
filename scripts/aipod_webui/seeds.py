@@ -24,7 +24,7 @@ ROLES = {
     "chassis": "UCS X9508 chassis",
     "ucs-blade": "UCS X-Series compute node",
     "ucs-server": "UCS C-Series standalone server",
-    "hgx-node": "UCS HGX node (C880A / C885A)",
+    "hgx-node": "HGX/MGX (C845A / C880A / C885A)",
     "storage": "Storage array",
     "other": "Other",
 }
@@ -669,6 +669,16 @@ def hgx_model(pid: str) -> str:
     return "C880A" if re.search(r"C?880A", text) else "C885A" if re.search(r"C?885A", text) else ""
 
 
+def cimc_model(pid: str) -> bool:
+    """C220 / C240 / C225 / C245 / C480 style servers: their Device Connector needs the CIMC web GUI login."""
+    return bool(re.search(r"(?:UCS-?)?C[24]\d\d(?!\d)", str(pid or "").upper()))
+
+
+def bmc_model(pid: str) -> str:
+    """Model shown on the HGX page: the HGX models, or a C845A that was given the HGX/MGX role by hand."""
+    return hgx_model(pid) or ("C845A" if re.search(r"C?845A", str(pid or "").upper()) else "")
+
+
 def seed_hgx(data: CommentedMap, ctx: SeedContext) -> None:
     """BMC settings from the shared services; servers from the HGX inventory rows and the Claim Targets addresses."""
     from .stage_inventory import HGX_PASSWORD_REF, registration_hosts
@@ -694,7 +704,7 @@ def seed_hgx(data: CommentedMap, ctx: SeedContext) -> None:
     for ucs in hosts:
         server = CommentedMap()
         server["hostname"] = str(ucs["hostname"]).split(".", maxsplit=1)[0]
-        model = hgx_model(ucs.get("pid", ""))
+        model = bmc_model(ucs.get("pid", ""))
         if model:
             server["model"] = model
         if ucs.get("serial_number"):

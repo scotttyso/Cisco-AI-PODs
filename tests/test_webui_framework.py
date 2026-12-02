@@ -289,6 +289,52 @@ class SeedTest(unittest.TestCase):
                         names = {policy["name"] for policy in policies[policy_type]}
                         self.assertIn(reference, names, f"{filename}: {key}={reference}")
 
+    def test_c_series_cimc_servers_have_their_own_claim_group_and_playbook(self):
+        rows = [{"hostname": "c245-1", "pid": "UCSC-C245-M8SX", "ip": "192.0.2.21"},
+                {"hostname": "c220-1", "pid": "UCSC-C220-M7S", "ip": "192.0.2.22"},
+                {"hostname": "c845-1", "pid": "UCSC-C845A-M8", "ip": "192.0.2.23"},
+                {"hostname": "x-direct-a", "pid": "UCSX-S9108-100G", "ip": "192.0.2.24"}]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = stage_inventory.build(root, root / "vars", rows, {}, {})
+            groups = yaml.safe_load(path.read_text())["all"]["children"]
+            self.assertEqual(set(groups["ucs_cimc_registration"]["hosts"]), {"c245-1", "c220-1"})
+            self.assertEqual(set(groups["ucs_registration"]["hosts"]), {"c845-1", "x-direct-a"})
+            context = Mock(inventory=path, ui=Mock(repository=REPOSITORY, vault=Mock(vault_file=root / "vault.yaml")))
+            commands = pages.claim(context)
+            self.assertEqual([Path(command[1]).name for command in commands],
+                             ["05_mgmt_nodes_ucs.yml", "05_cimc_claim.yml"])
+            self.assertIn("cimc_claim_inventory_group=ucs_cimc_registration", commands[1])
+            self.assertIn("ucs_claim_inventory_group=ucs_registration", commands[0])
+
+            only_cimc = stage_inventory.build(root, root / "vars", rows[:2], {}, {})
+            self.assertEqual([Path(command[1]).name for command in pages.claim(Mock(
+                inventory=only_cimc, ui=context.ui))], ["05_cimc_claim.yml"])
+            none = stage_inventory.build(root, root / "vars", [], {}, {})
+            self.assertEqual([Path(command[1]).name for command in pages.claim(Mock(
+                inventory=none, ui=context.ui))], ["05_mgmt_nodes_ucs.yml"])
+
+    def test_c845a_can_be_given_the_hgx_mgx_role_by_hand(self):
+        self.assertEqual(seeds.ROLES["hgx-node"], "HGX/MGX (C845A / C880A / C885A)")
+        auto = {"hostname": "c845-1", "pid": "UCSC-C845A-M8", "ip": "192.0.2.12"}
+        manual = dict(auto, hostname="c845-2", ip="192.0.2.13", role="hgx-node")
+        self.assertEqual(seeds.row_role(auto), "ucs-server")
+        self.assertTrue(seeds.is_claimable(auto))
+        self.assertEqual(seeds.row_role(manual), "hgx-node")
+        self.assertFalse(seeds.is_claimable(manual))
+        self.assertEqual(seeds.bmc_model("UCSC-C845A-M8"), "C845A")
+        self.assertEqual(seeds.bmc_model("UCSC-C885A-M8"), "C885A")
+        self.assertEqual(seeds.bmc_model("UCSC-C245-M8SX"), "")
+        rows = [auto, manual]
+        example = (REPOSITORY / "examples/hgx/hgx.ezai.yaml").read_text()
+        hgx = yaml.safe_load(seeds.apply_seed("hgx", example, seeds.SeedContext(rows, {})))["hgx_servers"]["servers"]
+        self.assertEqual([(server["hostname"], server["model"]) for server in hgx], [("c845-2", "C845A")])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            groups = yaml.safe_load(stage_inventory.build(root, root / "vars", rows, {}, {}).read_text())["all"]["children"]
+            self.assertEqual(set(groups["ucs_registration"]["hosts"]), {"c845-1"})
+            self.assertEqual(set(groups["ucs_endpoints"]["hosts"]), {"c845-1", "c845-2"})
+
     def test_hgx_models_are_separate_from_intersight(self):
         rows = [{"hostname": "hgx-1", "pid": "UCSC-C880A-M8", "ip": "192.0.2.10"},
                 {"hostname": "hgx-2", "pid": "UCSC-C885A-M8", "ip": "192.0.2.11"},

@@ -1,0 +1,8 @@
+---
+cimc_claim_inventory_group: ucs_cimc_registration
+cimc_claim_target_filter: []
+cimc_connector_validate_certs: false
+cimc_connector_request_timeout: 30
+cimc_connector_poll_retries: 60
+cimc_connector_poll_delay_seconds: 10
+cimc_claim_code_minimum_duration_seconds: 60

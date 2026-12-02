@@ -41,12 +41,14 @@ shared by every subsystem; subsystems do not maintain local inventories.
    and roles but do not consume an IP sequence number. Selecting manual addressing
    again requires entering an IP before saving. This flag does not create the
    Intersight pool; configure the pool in the Intersight policies and profiles.
-   C880A and C885A models are detected as **UCS HGX node (C880A / C885A)**; C845A
-   models use **UCS C-Series standalone server**. Explicitly saved role choices are
-   preserved; change any previously assigned C845A HGX roles to standalone and Save.
+   C880A and C885A models are detected as **HGX/MGX (C845A / C880A / C885A)**; C845A
+   models are detected as **UCS C-Series standalone server** because Intersight can manage
+   them as standalone servers. To configure a C845A through the BMC Redfish workflow
+   instead, choose **HGX/MGX (C845A / C880A / C885A)** for its row and Save; explicitly
+   saved role choices are preserved.
    Standalone Intersight profiles are grouped by server family: C845A uses
    `target_platform: Standalone` and `server_family: UCSC845A`, while ordinary C-Series
-   uses `UCSC2XX/4XX`. Both C880A and C885A stay in the separate HGX Servers workflow
+   uses `UCSC2XX/4XX`. C880A, C885A, and any C845A given the HGX/MGX role stay in the separate HGX Servers workflow
    and are excluded from Intersight claiming, registration inventory, and generated profiles.
    New model-specific groups default to `No-op` without attaching the generic C-Series
    template. Configure their policies or a matching template before deployment;

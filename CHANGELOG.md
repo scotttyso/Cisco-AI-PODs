@@ -6,6 +6,15 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.1.59] - 2026-12-02
+
+### Fixed
+- Register all targets / Claim into Intersight failed on C220 / C240 / C225 / C245 servers with `401` when reading `/connector/Systems`. The Device Connector API of these servers accepts neither basic authentication nor a Redfish session token; it needs the `sessionCookie` of the CIMC web GUI login. New role `cimc_claim` and playbook `05_cimc_claim.yml` log in the way the web GUI does (`POST /data/login` with the encrypted password), read `Systems`, `DeviceIdentifiers` and `SecurityTokens` with that cookie, claim into Intersight, poll until claimed, assign the resource group and organization, and always log out. The inventory puts C2xx / C4xx servers in the new group `ucs_cimc_registration` by product ID, and the Claim Targets actions run the matching playbook per group. UCS domains and the other servers still use `mgmt_nodes_ucs`.
+- Claim failures were hidden by `no_log`. The new role reports the HTTP status of a failed login or connector read and the reason a claim was refused, without printing passwords or Claim Codes.
+
+### Changed
+- The role choice **UCS HGX node (C880A / C885A)** is now **HGX/MGX (C845A / C880A / C885A)**. A C845A is still detected as a standalone server managed through Intersight (with its `UCSC845A` profile family); choose HGX/MGX for its row to configure it through the BMC Redfish workflow instead, which excludes it from Intersight claiming and profiles and shows it on the HGX Servers page with model C845A.
+
 ## [0.1.58] - 2026-12-02
 
 ### Fixed

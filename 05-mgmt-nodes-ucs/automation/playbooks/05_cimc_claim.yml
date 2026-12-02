@@ -1,0 +1,16 @@
+---
+# Subsystem 05 - standalone C-Series (CIMC) servers
+#
+# Claims the C-Series servers whose Device Connector API needs the CIMC web GUI login (C220 / C240 / C225 / C245
+# and similar). UCS domains and the BMC-style servers use 05_mgmt_nodes_ucs.yml.
+
+- name: "Subsystem 05 - claim standalone C-Series servers"
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - >-
+      {{ aipod_vault_file | default(
+           inventory_dir ~ '/group_vars/vault.yml'
+         ) }}
+  roles:
+    - role: cisco.aipod.cimc_claim

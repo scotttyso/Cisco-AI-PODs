@@ -1,0 +1,102 @@
+---
+# Read the Device Connector state, runtime Device ID and (only when unclaimed and connected) a one-time Claim Code.
+# Requires cimc_session. Sets cimc_state. Nothing here is persisted.
+
+- name: "C-Series: read connector state of {{ cimc_target.name }}"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_target.ip }}/connector/Systems"
+    method: GET
+    headers: "{{ cimc_session.headers }}"
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    status_code: [200, 401, 403, 404, 500, 502, 503, 504]
+    return_content: true
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_systems_raw
+  changed_when: false
+  no_log: true
+
+- name: "C-Series: require the connector state of {{ cimc_target.name }}"
+  ansible.builtin.assert:
+    that:
+      - cimc_systems_raw.status == 200
+    fail_msg: >-
+      {{ cimc_target.name }} ({{ cimc_target.ip }}) answered the Device Connector state request
+      with HTTP {{ cimc_systems_raw.status }}. 401 or 403 means the web GUI session was refused;
+      404 means this server does not expose the connector API this role reads.
+
+- name: "C-Series: read runtime Device ID of {{ cimc_target.name }}"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_target.ip }}/connector/DeviceIdentifiers"
+    method: GET
+    headers: "{{ cimc_session.headers }}"
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    status_code: [200, 401, 403, 404, 500, 502, 503, 504]
+    return_content: true
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_identifier_raw
+  changed_when: false
+  no_log: true
+
+- name: "C-Series: require the runtime Device ID of {{ cimc_target.name }}"
+  ansible.builtin.assert:
+    that:
+      - cimc_identifier_raw.status == 200
+    fail_msg: >-
+      {{ cimc_target.name }} ({{ cimc_target.ip }}) answered the Device ID request with
+      HTTP {{ cimc_identifier_raw.status }}.
+
+- name: "C-Series: normalize connector objects of {{ cimc_target.name }}"
+  ansible.builtin.set_fact:
+    cimc_system: >-
+      {{ (cimc_systems_raw.content | from_json | first)
+         if (cimc_systems_raw.content | from_json) is sequence and (cimc_systems_raw.content | from_json) is not mapping
+         else (cimc_systems_raw.content | from_json) }}
+    cimc_identifier: >-
+      {{ (cimc_identifier_raw.content | from_json | first)
+         if (cimc_identifier_raw.content | from_json) is sequence and (cimc_identifier_raw.content | from_json) is not mapping
+         else (cimc_identifier_raw.content | from_json) }}
+  no_log: true
+
+- name: "C-Series: request a one-time Claim Code for {{ cimc_target.name }} only when unclaimed"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_target.ip }}/connector/SecurityTokens"
+    method: GET
+    headers: "{{ cimc_session.headers }}"
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    status_code: [200, 404, 500, 502, 503, 504]
+    return_content: true
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_token_raw
+  changed_when: false
+  when: >-
+    (cimc_system.ConnectionState | default('') | lower | trim) == 'connected' and
+    (cimc_system.AccountOwnershipState | default('') | lower | trim) in ['unclaimed', 'not claimed']
+  until: cimc_token_raw.status not in [500, 502, 503, 504]
+  retries: 10
+  delay: 1
+  no_log: true
+
+- name: "C-Series: normalize the Claim Code of {{ cimc_target.name }}"
+  ansible.builtin.set_fact:
+    cimc_token: >-
+      {{
+        ((cimc_token_raw.content | from_json | first)
+          if (cimc_token_raw.content | from_json) is sequence and (cimc_token_raw.content | from_json) is not mapping
+          else (cimc_token_raw.content | from_json))
+        if not (cimc_token_raw.skipped | default(false)) and cimc_token_raw.status == 200
+        else {}
+      }}
+  no_log: true
+
+- name: "C-Series: retain only in-memory discovery data of {{ cimc_target.name }}"
+  ansible.builtin.set_fact:
+    cimc_state:
+      admin_state: "{{ cimc_system.AdminState | default(false) }}"
+      connection_state: "{{ cimc_system.ConnectionState | default('') }}"
+      ownership_state: "{{ cimc_system.AccountOwnershipState | default('') | lower | trim }}"
+      ownership_account: "{{ cimc_system.AccountOwnershipName | default('') }}"
+      registration_moid: "{{ cimc_system.DeviceRegistrationMoid | default('') }}"
+      device_id: "{{ cimc_identifier.Id | default('') }}"
+      claim_code: "{{ cimc_token.Token | default('') }}"
+      claim_code_duration: "{{ cimc_token.Duration | default(0) | int }}"
+  no_log: true

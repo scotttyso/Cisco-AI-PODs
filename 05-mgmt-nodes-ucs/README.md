@@ -33,7 +33,18 @@ Schema: [`schemas/mgmt-nodes-ucs.schema.json`](../schemas/mgmt-nodes-ucs.schema.
 - A target already claimed by another account is rejected. Moving it requires
   explicit ownership resolution; the normal play never transfers ownership.
 
-Normal claim/verify: `automation/playbooks/05_mgmt_nodes_ucs.yml`.
+Normal claim/verify: `automation/playbooks/05_mgmt_nodes_ucs.yml` for UCS domains and BMC-style
+servers, and `automation/playbooks/05_cimc_claim.yml` (role `cimc_claim`) for C220 / C240 / C225 / C245
+(C2xx / C4xx) servers. The Claim Targets page runs the right playbook for each target from its
+product ID.
+
+The Device Connector API of a C2xx server (`/connector/Systems`, `/connector/DeviceIdentifiers`,
+`/connector/SecurityTokens`) rejects basic authentication and Redfish session tokens with 401. It accepts
+only the `sessionCookie` that the CIMC web GUI login (`POST /data/login`, with the password encrypted as the
+web GUI does) returns, so `cimc_claim` logs in that way, reads the connector, and always logs out again
+(the CIMC limits its sessions). A failed login or connector read reports the HTTP status; the password and the
+Claim Code are never printed. `cimc_claim` does not check or change DNS and NTP; it requires the connector
+to report `Connected` before claiming.
 Explicit test/recovery reclaim requires the separate
 `automation/playbooks/reclaim_mgmt_nodes_intersight.yml` entrypoint and
 `-e ucs_intersight_allow_reclaim=true`.

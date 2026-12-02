@@ -1,0 +1,23 @@
+---
+# Release the web GUI session; the CIMC limits how many sessions it keeps. A failed logout is not an error.
+- name: "C-Series: log out of the CIMC web GUI"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_session.ip }}/data/logout"
+    method: POST
+    body: "{{ cimc_session.sid | cisco.aipod.aipod_imc_logout_body }}"
+    headers: "{{ cimc_session.headers | combine({'Content-Type': 'application/x-www-form-urlencoded'}) }}"
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    status_code: [200, 201, 202, 203, 204]
+    return_content: false
+    timeout: "{{ cimc_connector_request_timeout }}"
+  when:
+    - cimc_session is defined
+    - cimc_session.sid | default('') | length > 0
+  failed_when: false
+  changed_when: false
+  no_log: true
+
+- name: "C-Series: forget the web GUI session"
+  ansible.builtin.set_fact:
+    cimc_session: {}
+  no_log: true

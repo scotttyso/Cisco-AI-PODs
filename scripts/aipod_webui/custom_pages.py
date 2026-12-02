@@ -944,7 +944,7 @@ def ocp_cluster_form(handle) -> None:
                 ui.button("Save", icon="save", on_click=save).props("outline")
 
     with card("Node MAC addresses", "Run Collect MACs from Intersight (domain and standalone servers) and Collect MACs "
-                                    "from BMC Redfish (HGX C880A / C885A) in Tools, then Refresh from inventory.", icon="settings_ethernet"):
+                                    "from BMC Redfish (HGX/MGX C845A / C880A / C885A) in Tools, then Refresh from inventory.", icon="settings_ethernet"):
         macs = context.collected_macs()
         nodes = seeds.by_role(context.store.inventory(), *seeds.COMPUTE_ROLES)
         found = sum(1 for row in nodes if macs.get(seeds.host_key(row["hostname"])))

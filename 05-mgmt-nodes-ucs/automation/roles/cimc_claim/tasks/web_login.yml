@@ -1,0 +1,44 @@
+---
+# Log in to the CIMC web GUI of a C-Series server. The Device Connector API of these servers only accepts the
+# sessionCookie of that login (not basic authentication or a Redfish session token).
+# Input: cimc_target. Output: cimc_session (sid and request headers).
+
+- name: "C-Series: log in to the CIMC web GUI of {{ cimc_target.name }}"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_target.ip }}/data/login"
+    method: POST
+    body: "{{ cimc_target.user | cisco.aipod.aipod_imc_login_body(lookup('vars', cimc_target.password_var)) }}"
+    headers:
+      Content-Type: application/x-www-form-urlencoded
+      Referer: "https://{{ cimc_target.ip }}/uiconnector/index.html"
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    status_code: [200, 201, 202, 203, 204]
+    return_content: true
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_login_raw
+  failed_when: false
+  changed_when: false
+  no_log: true
+
+# The login request carries the password, so it is hidden above; only its status is reported here.
+- name: "C-Series: require a web GUI session for {{ cimc_target.name }}"
+  ansible.builtin.assert:
+    that:
+      - cimc_login_raw.status | default(-1) in [200, 201, 202, 203, 204]
+      - cimc_login_raw.cookies | default({}) | length > 0
+    fail_msg: >-
+      {{ cimc_target.name }} ({{ cimc_target.ip }}) did not return a web GUI session
+      (HTTP {{ cimc_login_raw.status | default(-1) }}{{
+        (': ' ~ cimc_login_raw.msg) if cimc_login_raw.status | default(-1) == -1 else '' }}).
+      Check that the CIMC password in the vault is the current password of
+      {{ cimc_target.user }} and that the CIMC is reachable without going through a proxy.
+
+- name: "C-Series: keep the web GUI session of {{ cimc_target.name }}"
+  ansible.builtin.set_fact:
+    cimc_session:
+      ip: "{{ cimc_target.ip }}"
+      sid: "{{ cimc_login_raw.content | cisco.aipod.aipod_imc_session_id }}"
+      headers:
+        Cookie: "sessionCookie={{ cimc_login_raw.cookies | cisco.aipod.aipod_imc_session_cookie }}"
+        Referer: "https://{{ cimc_target.ip }}/uiconnector/index.html"
+  no_log: true

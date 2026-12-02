@@ -1,0 +1,102 @@
+---
+- name: "C-Series: validate claim metadata of {{ cimc_inventory_host }}"
+  ansible.builtin.assert:
+    that:
+      - hostvars[cimc_inventory_host].ucs is mapping
+      - hostvars[cimc_inventory_host].ucs.cimc.ip | default('') | length > 0
+      - hostvars[cimc_inventory_host].ucs.cimc.user | default('') | length > 0
+      - hostvars[cimc_inventory_host].ucs.cimc.pass_ref | default('') | length > 0
+      - lookup('vars', 'vault_' ~ (hostvars[cimc_inventory_host].ucs.cimc.pass_ref | lower), default='') | length > 0
+    fail_msg: >-
+      {{ cimc_inventory_host }} is missing its CIMC address, user, or the vault password
+      {{ hostvars[cimc_inventory_host].ucs.cimc.pass_ref | default('') }}.
+
+- name: "C-Series: select {{ cimc_inventory_host }}"
+  ansible.builtin.set_fact:
+    cimc_session: {}
+    cimc_target:
+      name: "{{ cimc_inventory_host }}"
+      ip: "{{ hostvars[cimc_inventory_host].ucs.cimc.ip }}"
+      user: "{{ hostvars[cimc_inventory_host].ucs.cimc.user }}"
+      password_var: "vault_{{ hostvars[cimc_inventory_host].ucs.cimc.pass_ref | lower }}"
+      resource_group: >-
+        {{ hostvars[cimc_inventory_host].ucs.resource_group
+           | default(intersight_resource_group_name | default('default', true), true) }}
+      organization: >-
+        {{ hostvars[cimc_inventory_host].ucs.organization
+           | default(intersight_organization_name | default('default', true), true) }}
+  no_log: true
+
+- name: "C-Series: read the connector of {{ cimc_target.name }}"
+  ansible.builtin.include_tasks: read_connector.yml
+
+- name: "C-Series: require a runtime identity and a known ownership state for {{ cimc_target.name }}"
+  ansible.builtin.assert:
+    that:
+      - cimc_state.device_id | length > 0
+      - cimc_state.ownership_state in ['claimed', 'unclaimed', 'not claimed']
+    fail_msg: >-
+      {{ cimc_target.name }} did not return a Device ID and a known Device Connector ownership state
+      (state: '{{ cimc_state.ownership_state }}'). No claim action was attempted.
+
+- name: "C-Series: verify an existing claim belongs to the selected account"
+  ansible.builtin.assert:
+    that:
+      - cimc_state.ownership_account == intersight_account_name
+      - cimc_state.registration_moid | length > 0
+    fail_msg: >-
+      {{ cimc_target.name }} is already claimed by a different Intersight account or did not return a usable
+      registration. The normal path never moves a server between accounts.
+  when: cimc_state.ownership_state == 'claimed'
+
+- name: "C-Series: require connector readiness before claiming {{ cimc_target.name }}"
+  ansible.builtin.assert:
+    that:
+      - cimc_state.admin_state | bool
+      - cimc_state.connection_state | lower == 'connected'
+    fail_msg: >-
+      {{ cimc_target.name }} is not ready to be claimed (Device Connector is
+      {{ 'enabled' if cimc_state.admin_state | bool else 'disabled' }} and reports
+      '{{ cimc_state.connection_state }}'). Configure Device Connector DNS, NTP, proxy (if required),
+      and outbound access until it reports Connected; no Intersight state was changed.
+  when: cimc_state.ownership_state != 'claimed'
+
+- name: "C-Series: require a runtime one-time Claim Code for {{ cimc_target.name }}"
+  ansible.builtin.assert:
+    that:
+      - cimc_state.claim_code | length > 0
+      - cimc_state.claim_code_duration | int >= cimc_claim_code_minimum_duration_seconds | int
+    fail_msg: >-
+      {{ cimc_target.name }} did not return a one-time Claim Code with at least
+      {{ cimc_claim_code_minimum_duration_seconds }} seconds remaining. Rerun to request a fresh code.
+  when: cimc_state.ownership_state != 'claimed'
+
+- name: "C-Series: submit the Device Claim of {{ cimc_target.name }}"
+  cisco.intersight.intersight_rest_api:
+    api_uri: "{{ cimc_intersight_api_uri }}"
+    api_key_id: "{{ vault_intersight_api_key_id }}"
+    api_private_key: "{{ vault_intersight_api_private_key }}"
+    validate_certs: true
+    resource_path: /asset/DeviceClaims
+    api_body:
+      SecurityToken: "{{ cimc_state.claim_code }}"
+      SerialNumber: "{{ cimc_state.device_id }}"
+    state: present
+  when: cimc_state.ownership_state != 'claimed'
+  no_log: true
+
+- name: "C-Series: wait for {{ cimc_target.name }} to report claimed"
+  ansible.builtin.include_tasks: poll.yml
+  vars:
+    cimc_poll_expected_state: claimed
+  when: cimc_state.ownership_state != 'claimed'
+
+- name: "C-Series: use the registration of {{ cimc_target.name }}"
+  ansible.builtin.set_fact:
+    cimc_registration_moid: >-
+      {{ cimc_polled.DeviceRegistrationMoid | default('')
+         if cimc_state.ownership_state != 'claimed' else cimc_state.registration_moid }}
+  no_log: true
+
+- name: "C-Series: place {{ cimc_target.name }} in its resource group and organization"
+  ansible.builtin.include_tasks: assign_target.yml

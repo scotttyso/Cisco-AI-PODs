@@ -717,9 +717,27 @@ def register_all(rc: RunContext) -> list[list[str]]:
     return factory_password(True)(rc) + static_ip(True)(rc) + claim(rc)
 
 
+def inventory_groups(inventory: Path) -> set[str]:
+    try:
+        data = yaml.safe_load(Path(inventory).read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return set()
+    return set((data.get("all") or {}).get("children") or {})
+
+
 def claim(rc: RunContext) -> list[list[str]]:
-    return [playbook(rc, "05-mgmt-nodes-ucs/automation/playbooks/05_mgmt_nodes_ucs.yml", "-i", str(rc.inventory),
-                     "-e", f"aipod_vault_file={rc.ui.vault.vault_file}", "-e", "ucs_claim_inventory_group=ucs_registration")]
+    """UCS domains and BMC-style servers use the mgmt_nodes_ucs role; C2xx-style CIMC servers have their own, because
+    their Device Connector needs the CIMC web GUI login."""
+    vault = ["-i", str(rc.inventory), "-e", f"aipod_vault_file={rc.ui.vault.vault_file}"]
+    commands = []
+    groups = inventory_groups(rc.inventory)
+    if "ucs_registration" in groups or "ucs_cimc_registration" not in groups:
+        commands.append(playbook(rc, "05-mgmt-nodes-ucs/automation/playbooks/05_mgmt_nodes_ucs.yml", *vault,
+                                 "-e", "ucs_claim_inventory_group=ucs_registration"))
+    if "ucs_cimc_registration" in groups:
+        commands.append(playbook(rc, "05-mgmt-nodes-ucs/automation/playbooks/05_cimc_claim.yml", *vault,
+                                 "-e", "cimc_claim_inventory_group=ucs_cimc_registration"))
+    return commands
 
 
 REGISTRATION_ACTIONS = (
@@ -842,7 +860,7 @@ def hgx_secrets(handle: PageHandle, only_used: bool = False) -> list[SecretField
                 references.setdefault(str(bmc["password_ref"]), f"{server.get('hostname', 'server')} BMC password")
     return [secret(stage_inventory.vault_key(reference), label, min_length=stage_inventory.FACTORY_PASSWORD_MIN,
                    help=f"Exported to the automation as {reference}. Used to configure the BMC and collect MACs. "
-                   "C880A and C885A nodes use the separate HGX workflow, not Intersight claiming.")
+                   "HGX/MGX nodes (C880A, C885A, and C845A rows given that role) use the separate HGX workflow, not Intersight claiming.")
             for reference, label in references.items()]
 
 
@@ -1163,7 +1181,7 @@ SECTIONS = (
                         "Use the upload button in each Variables section to add your own YAML files (listed as "
                         "uploads/...); they are deployed with this page's files.",), group="Intersight"),
         PageSpec("hgx-nodes", "HGX Servers", "developer_board", "06-workload-nodes-ucs",
-                 "C880A / C885A HGX nodes managed through the BMC Redfish API (not Intersight). Collected MACs pre-fill "
+                 "HGX/MGX nodes (C845A / C880A / C885A) managed through the BMC Redfish API (not Intersight). Collected MACs pre-fill "
                  "the OpenShift node inventory and the NVIDIA Network Operator rules. The variables set the BMC "
                  "host name, DNS, NTP, and time-zone offset.",
                  files=(HGX_FILE,),
@@ -1183,7 +1201,7 @@ SECTIONS = (
                           Action("static-preview", "Static address plan", "preview", static_ip(False), group="Post-check",
                                  secrets=("*",), inventory=True, files=False)),
                  secrets=hgx_secrets, form=custom_pages.macs_summary, upload_dirs=(HGX_UPLOADS,),
-                 notes=("The HGX BMC password is entered here. C880A and C885A nodes are excluded from Intersight claiming. Hosts "
+                 notes=("The HGX BMC password is entered here. HGX/MGX nodes are excluded from Intersight claiming. Hosts "
                         "and their addresses come from the HGX rows on Claim Targets; a target with overridden "
                         "credentials there gets its own password field below.", UPLOAD_NOTE)),
     )),

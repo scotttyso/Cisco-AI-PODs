@@ -1,0 +1,47 @@
+---
+# Wait until the connector reports the expected ownership state. A fresh web GUI session is used, because the claim
+# happens between discovery and polling. Input: cimc_target and cimc_poll_expected_state. Sets cimc_polled.
+
+- name: "C-Series: poll the connector of {{ cimc_target.name }} for the {{ cimc_poll_expected_state }} state"
+  block:
+    - name: "C-Series: log in to poll {{ cimc_target.name }}"
+      ansible.builtin.include_tasks: web_login.yml
+
+    - name: "C-Series: poll connector ownership state of {{ cimc_target.name }}"
+      ansible.builtin.uri:
+        url: "https://{{ cimc_target.ip }}/connector/Systems"
+        method: GET
+        headers: "{{ cimc_session.headers }}"
+        validate_certs: "{{ cimc_connector_validate_certs }}"
+        status_code: 200
+        return_content: true
+        timeout: "{{ cimc_connector_request_timeout }}"
+      register: cimc_poll_raw
+      until: >-
+        (
+          ((cimc_poll_raw.content | from_json | first)
+            if (cimc_poll_raw.content | from_json) is sequence and (cimc_poll_raw.content | from_json) is not mapping
+            else (cimc_poll_raw.content | from_json)).AccountOwnershipState | default('') | lower | trim
+        ) in ([cimc_poll_expected_state] + (['not claimed'] if cimc_poll_expected_state == 'unclaimed' else []))
+      retries: "{{ cimc_connector_poll_retries }}"
+      delay: "{{ cimc_connector_poll_delay_seconds }}"
+      changed_when: false
+      no_log: true
+
+    - name: "C-Series: normalize the polled connector state of {{ cimc_target.name }}"
+      ansible.builtin.set_fact:
+        cimc_polled: >-
+          {{ (cimc_poll_raw.content | from_json | first)
+             if (cimc_poll_raw.content | from_json) is sequence and (cimc_poll_raw.content | from_json) is not mapping
+             else (cimc_poll_raw.content | from_json) }}
+      no_log: true
+
+    - name: "C-Series: verify the claiming account of {{ cimc_target.name }}"
+      ansible.builtin.assert:
+        that:
+          - cimc_polled.AccountOwnershipName | default('') == intersight_account_name
+        fail_msg: The server reported Claimed, but not by the selected Intersight account.
+      when: cimc_poll_expected_state == 'claimed'
+  always:
+    - name: "C-Series: log out after polling {{ cimc_target.name }}"
+      ansible.builtin.include_tasks: web_logout.yml

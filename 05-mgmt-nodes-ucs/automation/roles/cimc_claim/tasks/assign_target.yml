@@ -1,0 +1,113 @@
+---
+# Add the claimed server's registration to its Intersight resource group and organization. Existing organizations are
+# never modified. Requires cimc_target and cimc_registration_moid.
+
+- name: "C-Series: read the resource group of {{ cimc_target.name }}"
+  cisco.intersight.intersight_rest_api:
+    api_uri: "{{ cimc_intersight_api_uri }}"
+    api_key_id: "{{ vault_intersight_api_key_id }}"
+    api_private_key: "{{ vault_intersight_api_private_key }}"
+    validate_certs: true
+    resource_path: /resource/Groups
+    query_params:
+      $filter: "Name eq '{{ cimc_target.resource_group }}'"
+  register: cimc_group_before
+  changed_when: false
+  no_log: true
+
+- name: "C-Series: create the resource group when it does not exist"
+  cisco.intersight.intersight_rest_api:
+    api_uri: "{{ cimc_intersight_api_uri }}"
+    api_key_id: "{{ vault_intersight_api_key_id }}"
+    api_private_key: "{{ vault_intersight_api_private_key }}"
+    validate_certs: true
+    resource_path: /resource/Groups
+    query_params:
+      $filter: "Name eq '{{ cimc_target.resource_group }}'"
+    api_body:
+      Name: "{{ cimc_target.resource_group }}"
+      Qualifier: Allow-Selectors
+      Selectors: []
+    state: present
+  register: cimc_group_created
+  when: cimc_group_before.api_response.Moid | default('') | length == 0
+  no_log: true
+
+- name: "C-Series: use the created resource group"
+  ansible.builtin.set_fact:
+    cimc_group_before: "{{ cimc_group_created }}"
+  when: cimc_group_created is changed
+  no_log: true
+
+- name: "C-Series: require the resource group and registration of {{ cimc_target.name }}"
+  ansible.builtin.assert:
+    that:
+      - cimc_group_before.api_response.Moid | default('') | length > 0
+      - cimc_registration_moid | default('') | length > 0
+    fail_msg: >-
+      The resource group or the claimed registration of {{ cimc_target.name }} could not be resolved.
+      No resource-group selector was changed.
+
+- name: "C-Series: read the organization of {{ cimc_target.name }}"
+  cisco.intersight.intersight_rest_api:
+    api_uri: "{{ cimc_intersight_api_uri }}"
+    api_key_id: "{{ vault_intersight_api_key_id }}"
+    api_private_key: "{{ vault_intersight_api_private_key }}"
+    validate_certs: true
+    resource_path: /organization/Organizations
+    query_params:
+      $filter: "Name eq '{{ cimc_target.organization }}'"
+  register: cimc_organization_before
+  changed_when: false
+  no_log: true
+
+- name: "C-Series: create the organization when it does not exist"
+  cisco.intersight.intersight_rest_api:
+    api_uri: "{{ cimc_intersight_api_uri }}"
+    api_key_id: "{{ vault_intersight_api_key_id }}"
+    api_private_key: "{{ vault_intersight_api_private_key }}"
+    validate_certs: true
+    resource_path: /organization/Organizations
+    query_params:
+      $filter: "Name eq '{{ cimc_target.organization }}'"
+    api_body:
+      Name: "{{ cimc_target.organization }}"
+      ResourceGroups:
+        - ObjectType: resource.Group
+          Moid: "{{ cimc_group_before.api_response.Moid }}"
+    state: present
+  when: cimc_organization_before.api_response.Moid | default('') | length == 0
+  no_log: true
+
+- name: "C-Series: prepare the registration selector of {{ cimc_target.name }}"
+  ansible.builtin.set_fact:
+    cimc_registration_selector: >-
+      /api/v1/asset/DeviceRegistrations?$filter=(Moid eq '{{ cimc_registration_moid }}')
+    cimc_existing_selectors: "{{ cimc_group_before.api_response.Selectors | default([]) }}"
+    cimc_group_allow_all: "{{ cimc_group_before.api_response.Qualifier | default('') == 'Allow-All' }}"
+  no_log: true
+
+- name: "C-Series: append the registration of {{ cimc_target.name }} to its resource group"
+  cisco.intersight.intersight_rest_api:
+    api_uri: "{{ cimc_intersight_api_uri }}"
+    api_key_id: "{{ vault_intersight_api_key_id }}"
+    api_private_key: "{{ vault_intersight_api_private_key }}"
+    validate_certs: true
+    resource_path: /resource/Groups
+    query_params:
+      $filter: "Name eq '{{ cimc_target.resource_group }}'"
+    api_body:
+      Name: "{{ cimc_target.resource_group }}"
+      Qualifier: "{{ cimc_group_before.api_response.Qualifier | default('Allow-Selectors') }}"
+      Selectors: "{{ cimc_existing_selectors + [{'Selector': cimc_registration_selector}] }}"
+    state: present
+  when:
+    - not cimc_group_allow_all | bool
+    - cimc_existing_selectors | selectattr('Selector', 'search', cimc_registration_moid) | list | length == 0
+  no_log: true
+
+- name: "C-Series: report the verified server"
+  ansible.builtin.debug:
+    msg: >-
+      Verified {{ cimc_target.name }} is claimed by the selected Intersight account and assigned to resource
+      group {{ cimc_target.resource_group }} (organization {{ cimc_target.organization }}).

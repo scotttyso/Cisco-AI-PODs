@@ -14,7 +14,7 @@ from pathlib import Path
 
 import yaml
 
-from .seeds import by_role, domain_name, host_key, is_claimable, row_role
+from .seeds import by_role, cimc_model, domain_name, host_key, is_claimable, row_role
 
 ND_HOSTS = ("nd-1", "nd-2", "nd-3")
 ND_INTERNAL = {"app_network": "172.17.0.1/16", "service_network": "100.80.0.0/16"}
@@ -113,7 +113,7 @@ REDFISH_ROLES = ("ucs-server", "hgx-node")
 TARGET_ROLES = DOMAIN_ROLES + REDFISH_ROLES
 FI_PASSWORD_REF = "UCS_FI_PASSWORD"
 CIMC_PASSWORD_REF = "UCS_CIMC_PASSWORD"
-# HGX nodes (C880A / C885A) use a separate BMC workflow and password, entered on the HGX page.
+# HGX/MGX nodes (C845A / C880A / C885A) use a separate BMC workflow and password, entered on the HGX page.
 HGX_PASSWORD_REF = "HGX_BMC_PASSWORD"
 DEFAULT_ORGANIZATION = {"organization": "default", "resource_group": "default"}
 CIMC_PASSWORD_MIN = 8
@@ -352,8 +352,13 @@ def build(output_dir: Path, host_vars_dir: Path, rows: list[dict], services: dic
     for key, values in registration.items():
         _write(hosts_dir / f"{key}.yml", values)
     claimable = [key for key, values in registration.items() if values["ucs"]["intersight_claim_supported"]]
-    if claimable:
-        children["ucs_registration"] = {"hosts": {key: None for key in claimable}, "vars": dict(local)}
+    cimc_claimable = [key for key in claimable if registration[key]["ucs"]["device_role"] == "ucs-server"
+                      and cimc_model(registration[key]["ucs"].get("pid", ""))]
+    domain_claimable = [key for key in claimable if key not in cimc_claimable]
+    if domain_claimable:
+        children["ucs_registration"] = {"hosts": {key: None for key in domain_claimable}, "vars": dict(local)}
+    if cimc_claimable:
+        children["ucs_cimc_registration"] = {"hosts": {key: None for key in cimc_claimable}, "vars": dict(local)}
     if registration:
         children["ucs_endpoints"] = {"hosts": {key: None for key in registration}, "vars": dict(local)}
 

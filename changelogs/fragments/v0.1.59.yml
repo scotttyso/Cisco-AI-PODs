@@ -1,0 +1,13 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.59 - Claim C2xx C-Series servers into Intersight
+
+major_changes:
+  - New cimc_claim role and 05_cimc_claim.yml playbook claim C220 / C240 / C225 / C245 servers using the CIMC web GUI login, which is the only login their Device Connector API accepts
+
+minor_changes:
+  - Claim Targets runs the matching playbook for each group; C2xx and C4xx servers are placed in the new ucs_cimc_registration inventory group by product ID
+  - The HGX role is renamed HGX/MGX (C845A / C880A / C885A) and can be chosen for a C845A row; a C845A stays a standalone Intersight server unless you choose it
+
+bugfixes:
+  - Claim failures report the HTTP status or the refusal reason instead of being hidden by no_log
