@@ -10,25 +10,30 @@
     cimc_dns_changed: false
     cimc_proxy_changed: false
 
-- name: "C-Series: locate the Redfish services of {{ cimc_target.name }}"
-  ansible.builtin.include_tasks: redfish_manager.yml
-  vars:
-    cimc_rf_required: false
-  when: >-
-    (aipod.ntp_servers | default([]) | length > 0) or (aipod.dns_servers | default([]) | length > 0)
+- name: "C-Series: check NTP and DNS of {{ cimc_target.name }}"
+  block:
+    - name: "C-Series: locate the Redfish services of {{ cimc_target.name }}"
+      ansible.builtin.include_tasks: redfish_manager.yml
+      vars:
+        cimc_rf_required: false
+      when: >-
+        (aipod.ntp_servers | default([]) | length > 0) or (aipod.dns_servers | default([]) | length > 0)
 
-- name: "C-Series: check the NTP servers of {{ cimc_target.name }}"
-  ansible.builtin.include_tasks: ensure_ntp.yml
-  vars:
-    cimc_ntp_force: false
-  when:
-    - cimc_rf_ok | default(false) | bool
-    - aipod.ntp_servers | default([]) | length > 0
+    - name: "C-Series: check the NTP servers of {{ cimc_target.name }}"
+      ansible.builtin.include_tasks: ensure_ntp.yml
+      vars:
+        cimc_ntp_force: false
+      when:
+        - cimc_rf_ok | default(false) | bool
+        - aipod.ntp_servers | default([]) | length > 0
 
-- name: "C-Series: check the DNS servers of {{ cimc_target.name }}"
-  ansible.builtin.include_tasks: ensure_dns.yml
-  vars:
-    cimc_dns_force: false
-  when:
-    - cimc_rf_ok | default(false) | bool
-    - aipod.dns_servers | default([]) | length > 0
+    - name: "C-Series: check the DNS servers of {{ cimc_target.name }}"
+      ansible.builtin.include_tasks: ensure_dns.yml
+      vars:
+        cimc_dns_force: false
+      when:
+        - cimc_rf_ok | default(false) | bool
+        - aipod.dns_servers | default([]) | length > 0
+  always:
+    - name: "C-Series: sign out of Redfish on {{ cimc_target.name }}"
+      ansible.builtin.include_tasks: redfish_logout.yml

@@ -88,6 +88,10 @@ class FakeCIMC(BaseHTTPRequestHandler):
     proxy_puts: list = []
     needs_retry = True  # after a change the connector stays Not Connected until Retry Connection
     retried = False
+    web_sessions = 0  # web GUI sessions that were opened and not logged out
+    rf_sessions: set = set()  # Redfish session tokens that are open
+    rf_session_support = True
+    logout_works = True
 
     def ntp_state(self):
         broken = (FakeCIMC.needs == "ntp" or not FakeCIMC.ntp_configured) and "ntp" not in FakeCIMC.fixed
@@ -118,7 +122,13 @@ class FakeCIMC(BaseHTTPRequestHandler):
 
     def basic_ok(self):
         token = base64.b64encode(f"admin:{PASSWORD}".encode()).decode()
-        return self.headers.get("Authorization") == f"Basic {token}"
+        if self.headers.get("Authorization") == f"Basic {token}":
+            FakeCIMC.log.append(("redfish-basic",))
+            return True
+        return self.headers.get("X-Auth-Token") in FakeCIMC.rf_sessions
+
+    def web_session_ok(self):
+        return COOKIE in self.headers.get("Cookie", "") and FakeCIMC.web_sessions > 0
 
     def connection_state(self, payload):
         changed = FakeCIMC.fixed or FakeCIMC.proxy_puts
@@ -134,25 +144,41 @@ class FakeCIMC(BaseHTTPRequestHandler):
         return payload["ConnectionState"]
 
     def do_POST(self):
-        form = {key: values[0] for key, values in parse_qs(self.body()).items()}
+        raw = self.body()
+        form = {key: values[0] for key, values in parse_qs(raw).items()}
         if self.path == "/data/login":
             ok = (self.headers.get("Referer", "").endswith("/uiconnector/index.html")
                   and form.get("user") == "admin" and form.get("password")
                   and decrypt("admin", form["password"]) == PASSWORD)
             FakeCIMC.log.append(("login", bool(ok)))
             if ok:
+                FakeCIMC.web_sessions += 1
                 return self.reply(200, f"<loginRes><sidValue>{SID}</sidValue></loginRes>".encode(),
                                   [("Set-Cookie", f"sessionCookie={COOKIE}; Path=/")])
             return self.reply(200, b"<loginRes errorCode='1'/>")
         if self.path == "/connector/Connect":
             return self.do_POST_connect()
         if self.path == "/data/logout":
-            FakeCIMC.log.append(("logout", form.get("sessionID") == SID and COOKIE in self.headers.get("Cookie", "")))
-            return self.reply(200, b"<logoutRes/>")
+            valid = form.get("sessionID") == SID and COOKIE in self.headers.get("Cookie", "")
+            FakeCIMC.log.append(("logout", valid))
+            if valid and FakeCIMC.logout_works:
+                FakeCIMC.web_sessions = max(0, FakeCIMC.web_sessions - 1)
+            return self.reply(200 if FakeCIMC.logout_works else 500, b"<logoutRes/>")
+        if self.path == "/redfish/v1/SessionService/Sessions":
+            if not FakeCIMC.rf_session_support:
+                return self.reply(404)
+            credentials = json.loads(raw or "{}")
+            if (credentials.get("UserName"), credentials.get("Password")) != ("admin", PASSWORD):
+                return self.reply(401)
+            token = f"rf-token-{len(FakeCIMC.log)}"
+            FakeCIMC.rf_sessions.add(token)
+            FakeCIMC.log.append(("redfish-login",))
+            return self.reply(201, b"{}", [("X-Auth-Token", token),
+                                           ("Location", f"/redfish/v1/SessionService/Sessions/{token}")])
         self.reply(404)
 
     def do_POST_connect(self):
-        if self.path == "/connector/Connect" and COOKIE in self.headers.get("Cookie", ""):
+        if self.path == "/connector/Connect" and self.web_session_ok():
             FakeCIMC.log.append(("connect-retry",))
             FakeCIMC.retried = True
             return self.reply(204)
@@ -160,15 +186,24 @@ class FakeCIMC(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         data = json.loads(self.body() or "{}")
-        if self.path == "/connector/Systems" and COOKIE in self.headers.get("Cookie", ""):
+        if self.path == "/connector/Systems" and self.web_session_ok():
             FakeCIMC.log.append(("put", self.path, data))
             FakeCIMC.admin_state = bool(data.get("AdminState"))
             return self.reply(200, b"{}")
-        if self.path == "/connector/HttpProxies" and COOKIE in self.headers.get("Cookie", ""):
+        if self.path == "/connector/HttpProxies" and self.web_session_ok():
             FakeCIMC.log.append(("proxy-put",))
             FakeCIMC.proxy_puts.append(data)
             FakeCIMC.proxy = {key: data.get(key) for key in ("ProxyType", "ProxyHost", "ProxyPort", "ProxyUsername")}
             return self.reply(200, b"{}")
+        self.reply(401)
+
+    def do_DELETE(self):
+        token = self.path.rsplit("/", 1)[-1]
+        if self.path.startswith("/redfish/v1/SessionService/Sessions/") and token in FakeCIMC.rf_sessions \
+                and self.headers.get("X-Auth-Token") == token:
+            FakeCIMC.rf_sessions.discard(token)
+            FakeCIMC.log.append(("redfish-logout",))
+            return self.reply(204)
         self.reply(401)
 
     def do_PATCH(self):
@@ -209,7 +244,7 @@ class FakeCIMC(BaseHTTPRequestHandler):
             if self.path in resources:
                 return self.json_reply(resources[self.path], headers=etag)
             return self.reply(404)
-        if COOKIE not in self.headers.get("Cookie", ""):
+        if not self.web_session_ok():
             return self.reply(401)
         FakeCIMC.log.append(("get", self.path))
         if self.path == "/connector/Systems":
@@ -279,6 +314,10 @@ class CimcClaimRoleTests(unittest.TestCase):
         FakeCIMC.redfish_enabled = True
         FakeCIMC.proxy = {"ProxyType": "Disabled", "ProxyHost": "", "ProxyPort": 0, "ProxyUsername": ""}
         FakeCIMC.proxy_puts = []
+        FakeCIMC.web_sessions = 0
+        FakeCIMC.rf_sessions = set()
+        FakeCIMC.rf_session_support = True
+        FakeCIMC.logout_works = True
 
     def run_play(self, password=PASSWORD, tasks=("web_login", "discover", "web_logout"), extra_environment=None):
         steps = "\n".join(f"""
@@ -482,7 +521,9 @@ all:
         self.assertIn("rejected the NTP change with HTTP 400", result.stdout)
         self.assertIn("NTP server list is invalid", result.stdout)
         self.assertNotIn("/asset/DeviceClaims", [call["path"] for call in self.intersight_calls()])
-        self.assertEqual(FakeCIMC.log, [("redfish-patch", "/redfish/v1/Managers/CIMC/NetworkProtocol")])
+        self.assertEqual([item for item in FakeCIMC.log if item[0] == "redfish-patch"],
+                         [("redfish-patch", "/redfish/v1/Managers/CIMC/NetworkProtocol")])
+        self.assertEqual((FakeCIMC.web_sessions, FakeCIMC.rf_sessions), (0, set()))
 
     def test_missing_ntp_servers_are_reported_instead_of_guessing(self):
         FakeCIMC.needs = "ntp"
@@ -613,6 +654,48 @@ all:
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("is not ready to be claimed", result.stdout)
         self.assertNotIn("/asset/DeviceClaims", [call["path"] for call in self.intersight_calls()])
+
+    def test_no_session_is_left_open_after_a_claim_that_changes_ntp_and_dns(self):
+        FakeCIMC.ntp_configured = False
+        FakeCIMC.dns_configured = False
+        result = self.run_role()
+        self.assertEqual(result.returncode, 0, result.stdout[-4000:])
+        self.assertEqual((FakeCIMC.web_sessions, FakeCIMC.rf_sessions), (0, set()))
+        self.assertEqual(len([item for item in FakeCIMC.log if item[0] == "redfish-login"]),
+                         len([item for item in FakeCIMC.log if item[0] == "redfish-logout"]))
+        self.assertNotIn(("redfish-basic",), FakeCIMC.log)
+        self.assertNotIn("WARNING", result.stdout)
+        self.assertNotIn("rf-token", result.stdout + result.stderr)
+
+    def test_no_session_is_left_open_when_the_claim_fails_after_login(self):
+        FakeCIMC.system_payload = [dict(UNCLAIMED[0], ConnectionState="Not Connected")]
+        result = self.run_role()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((FakeCIMC.web_sessions, FakeCIMC.rf_sessions), (0, set()))
+
+    def test_no_session_is_left_open_when_a_redfish_change_is_refused(self):
+        FakeCIMC.needs = "ntp"
+        FakeCIMC.ntp_status = 400
+        result = self.run_role()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((FakeCIMC.web_sessions, FakeCIMC.rf_sessions), (0, set()))
+
+    def test_redfish_falls_back_to_basic_authentication_when_sessions_are_not_offered(self):
+        FakeCIMC.rf_session_support = False
+        FakeCIMC.ntp_configured = False
+        result = self.run_role()
+        self.assertEqual(result.returncode, 0, result.stdout[-4000:])
+        self.assertIn(("redfish-basic",), FakeCIMC.log)
+        self.assertEqual(FakeCIMC.web_sessions, 0)
+
+    def test_a_logout_the_cimc_refuses_is_reported_by_name_and_does_not_fail_the_run(self):
+        FakeCIMC.logout_works = False
+        result = self.run_play(tasks=("read_connector",))
+        self.assertEqual(result.returncode, 0, result.stdout[-3000:])
+        self.assertIn("WARNING: the web GUI session of c245-1", result.stdout)
+        self.assertIn("logout returned HTTP 500 and the session still answers", result.stdout)
+        self.assertNotIn(PASSWORD, result.stdout + result.stderr)
+        self.assertNotIn(COOKIE, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

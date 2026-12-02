@@ -1,0 +1,44 @@
+---
+# Open one Redfish session for the CIMC so that its Redfish requests share a single session that is deleted afterwards
+# (redfish_logout.yml), instead of every request authenticating on its own. A CIMC that does not offer Redfish sessions
+# falls back to basic authentication. Input: cimc_target. Sets cimc_rf_headers (the authentication headers) and
+# cimc_rf_session (the session to delete).
+
+- name: "C-Series: open a Redfish session on {{ cimc_target.name }}"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_target.ip }}/redfish/v1/SessionService/Sessions"
+    method: POST
+    body_format: json
+    body:
+      UserName: "{{ cimc_target.user }}"
+      Password: "{{ lookup('vars', cimc_target.password_var) }}"
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
+    status_code: [200, 201, 400, 401, 403, 404, 405, 500, 503]
+    return_content: false
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_rf_login
+  failed_when: false
+  changed_when: false
+  no_log: true
+
+- name: "C-Series: use the Redfish session of {{ cimc_target.name }}"
+  ansible.builtin.set_fact:
+    cimc_rf_session:
+      location: "{{ cimc_rf_login.location | default('') | regex_replace('^https?://[^/]+', '') }}"
+      headers:
+        X-Auth-Token: "{{ cimc_rf_login.x_auth_token }}"
+    cimc_rf_headers:
+      X-Auth-Token: "{{ cimc_rf_login.x_auth_token }}"
+  when:
+    - cimc_rf_login.status | default(-1) in [200, 201]
+    - cimc_rf_login.x_auth_token | default('') | length > 0
+  no_log: true
+
+- name: "C-Series: use basic authentication for Redfish on {{ cimc_target.name }}"
+  ansible.builtin.set_fact:
+    cimc_rf_session: {}
+    cimc_rf_headers:
+      Authorization: "Basic {{ (cimc_target.user ~ ':' ~ lookup('vars', cimc_target.password_var)) | b64encode }}"
+  when: cimc_rf_headers | default({}) | length == 0
+  no_log: true

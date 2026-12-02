@@ -713,10 +713,6 @@ def factory_password(apply: bool) -> Callable[[RunContext], list[list[str]]]:
                               "--inventory-dir", str(rc.inventory.parent), *(["--apply"] if apply else []))]
 
 
-def register_all(rc: RunContext) -> list[list[str]]:
-    return factory_password(True)(rc) + static_ip(True)(rc) + claim(rc)
-
-
 def inventory_groups(inventory: Path) -> set[str]:
     try:
         data = yaml.safe_load(Path(inventory).read_text(encoding="utf-8")) or {}
@@ -742,13 +738,10 @@ def claim(rc: RunContext) -> list[list[str]]:
 
 REGISTRATION_ACTIONS = (
     check_action("registration", "Device reachability", *seeds.REGISTRATION_ROLES),
-    Action("static-preview", "Static address plan", "preview", static_ip(False), group="Pre-check", secrets=("*",),
-           inventory=True, files=False, tooltip="Show the DHCP-to-static changes without applying them."),
-    Action("register", "Register all targets", "rocket_launch", register_all, secrets=("*",), inventory=True,
-           files=False, confirm="For every target: changes factory default passwords, moves CIMC / BMC addresses to "
-                                "their static address, then claims the targets into Intersight."),
     Action("password-preview", "Factory default password plan", "preview", factory_password(False), group="Pre-check",
            secrets=("*",), inventory=True, files=False),
+    Action("static-preview", "Static address plan", "preview", static_ip(False), group="Pre-check", secrets=("*",),
+           inventory=True, files=False, tooltip="Show the DHCP-to-static changes without applying them."),
     Action("password-apply", "Change factory default passwords", "password", factory_password(True), secrets=("*",),
            inventory=True, files=False,
            confirm="Logs into targets marked factory default with 'password' and sets the CIMC / BMC password."),

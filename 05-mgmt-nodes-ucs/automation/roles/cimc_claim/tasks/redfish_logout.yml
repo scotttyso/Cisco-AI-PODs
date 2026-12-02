@@ -1,0 +1,45 @@
+---
+# Delete the Redfish session opened by redfish_login.yml and forget the Redfish credentials. Safe to run when no
+# session is open. A session that cannot be deleted is reported as a warning, never as a failure.
+- name: "C-Series: delete the Redfish session of {{ cimc_target.name }}"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_target.ip }}{{ cimc_rf_session.location }}"
+    method: DELETE
+    headers: "{{ cimc_rf_session.headers }}"
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
+    status_code: [200, 202, 204, 400, 401, 403, 404, 405, 500, 503]
+    return_content: false
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_rf_logout
+  when:
+    - cimc_rf_session | default({}) | length > 0
+    - cimc_rf_session.location | default('') | length > 0
+  failed_when: false
+  changed_when: false
+  no_log: true
+
+- name: "C-Series: warn that the Redfish session of {{ cimc_target.name }} was not released"
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: the Redfish session of {{ cimc_target.name }} ({{ cimc_target.ip }}) could not be deleted
+      (HTTP {{ cimc_rf_logout.status | default(-1) }}). It stays open until the CIMC session timeout ends it.
+  when:
+    - cimc_rf_logout.status is defined
+    - cimc_rf_logout.status not in [200, 202, 204]
+
+- name: "C-Series: warn that the Redfish session of {{ cimc_target.name }} has no address to delete"
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: {{ cimc_target.name }} ({{ cimc_target.ip }}) opened a Redfish session without returning its address,
+      so it cannot be deleted. It stays open until the CIMC session timeout ends it.
+  when:
+    - cimc_rf_session | default({}) | length > 0
+    - cimc_rf_session.location | default('') | length == 0
+
+- name: "C-Series: forget the Redfish session of {{ cimc_target.name }}"
+  ansible.builtin.set_fact:
+    cimc_rf_session: {}
+    cimc_rf_headers: {}
+    cimc_rf_logout: {}
+  no_log: true

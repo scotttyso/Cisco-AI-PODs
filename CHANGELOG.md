@@ -6,6 +6,16 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.1.66] - 2026-12-02
+
+### Changed
+- Claim Targets buttons: the checks come first (**Device reachability**, **Factory default password plan**, **Static address plan**), then the deploy steps (**Change factory default passwords**, **Convert to static addresses**, **Claim into Intersight**). **Register all targets** was removed because it only repeated the convert and claim steps, and some servers must not be converted.
+
+### Fixed
+- `cimc_claim` now uses one Redfish session per server for its NTP and DNS checks instead of authenticating every Redfish request separately, and always deletes it, including when a check fails. A CIMC that does not offer Redfish sessions falls back to basic authentication.
+- The CIMC web GUI logout is now verified: after logging out, the session cookie is tried once more and a warning naming the server, the logout HTTP status and whether the session still answers is printed when it was not released. A login response without a session id is reported too. These warnings never fail the run.
+- `mgmt_nodes_ucs` deletes its standalone Redfish sessions in an `always` section, so a failed read or poll no longer leaves a session open on the server.
+
 ## [0.1.65] - 2026-12-02
 
 ### Changed

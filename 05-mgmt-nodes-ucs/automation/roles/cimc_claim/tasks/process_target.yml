@@ -14,6 +14,8 @@
 - name: "C-Series: select {{ cimc_inventory_host }}"
   ansible.builtin.set_fact:
     cimc_session: {}
+    cimc_rf_session: {}
+    cimc_rf_headers: {}
     cimc_prepare_note: ""
     cimc_target:
       name: "{{ cimc_inventory_host }}"

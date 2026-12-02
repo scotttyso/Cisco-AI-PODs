@@ -1,8 +1,13 @@
 ---
 # Find the Redfish manager of the CIMC. Input: cimc_target and cimc_rf_required (default true). Sets cimc_rf_ok and, when
-# found, cimc_rf (network_protocol and ethernet_collection URIs). Redfish accepts basic authentication here; no session
-# is created, so there is nothing to log out of. With cimc_rf_required false a Redfish that cannot be read is reported
-# through cimc_rf_ok instead of failing, because Redfish can be disabled on a CIMC that is otherwise fine.
+# found, cimc_rf (network_protocol and ethernet_collection URIs). One Redfish session is opened on first use and kept in
+# cimc_rf_headers; whoever includes this file must include redfish_logout.yml in an always section. With cimc_rf_required
+# false a Redfish that cannot be read is reported through cimc_rf_ok instead of failing, because Redfish can be disabled
+# on a CIMC that is otherwise fine.
+- name: "C-Series: sign in to Redfish on {{ cimc_target.name }}"
+  ansible.builtin.include_tasks: redfish_login.yml
+  when: cimc_rf_headers | default({}) | length == 0
+
 - name: "C-Series: start locating the Redfish services of {{ cimc_target.name }}"
   ansible.builtin.set_fact:
     cimc_rf_ok: false
@@ -12,9 +17,7 @@
   ansible.builtin.uri:
     url: "https://{{ cimc_target.ip }}/redfish/v1/Managers"
     method: GET
-    url_username: "{{ cimc_target.user }}"
-    url_password: "{{ lookup('vars', cimc_target.password_var) }}"
-    force_basic_auth: true
+    headers: "{{ cimc_rf_headers }}"
     validate_certs: "{{ cimc_connector_validate_certs }}"
     use_proxy: false
     status_code: [200, 401, 403, 404, 500, 503]
@@ -38,9 +41,7 @@
   ansible.builtin.uri:
     url: "https://{{ cimc_target.ip }}{{ (cimc_rf_managers.content | from_json).Members[0]['@odata.id'] }}"
     method: GET
-    url_username: "{{ cimc_target.user }}"
-    url_password: "{{ lookup('vars', cimc_target.password_var) }}"
-    force_basic_auth: true
+    headers: "{{ cimc_rf_headers }}"
     validate_certs: "{{ cimc_connector_validate_certs }}"
     use_proxy: false
     status_code: [200, 401, 403, 404, 500, 503]

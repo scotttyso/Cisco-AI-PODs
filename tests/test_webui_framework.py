@@ -684,6 +684,16 @@ class SeedTest(unittest.TestCase):
         self.assertEqual(seeds.port_rows(report, switches, {}, current)[0]["role"], "host")
 
 
+class ClaimTargetButtonsTest(unittest.TestCase):
+    def test_the_buttons_follow_the_order_checks_then_deploy_with_no_register_all(self):
+        def labels(group):
+            return [action.label for action in pages.REGISTRATION_ACTIONS if action.group == group]
+        self.assertEqual(labels("Pre-check"), ["Device reachability", "Factory default password plan", "Static address plan"])
+        self.assertEqual(labels("Deploy"), ["Change factory default passwords", "Convert to static addresses",
+                                            "Claim into Intersight"])
+        self.assertNotIn("Register all targets", [action.label for action in pages.REGISTRATION_ACTIONS])
+
+
 class NdFabricScriptTest(unittest.TestCase):
     FABRIC = {"name": "aipod-backend", "type": "aiVxlanEvpn",
               "telemetry": {"telemetryCollection": True, "telemetryMode": "outofband", "telemetryVrf": "management",

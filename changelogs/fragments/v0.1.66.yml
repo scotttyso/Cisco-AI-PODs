@@ -1,0 +1,10 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.66 - Guaranteed CIMC session logout, simpler Claim Targets buttons
+
+minor_changes:
+  - Claim Targets shows the checks first and the deploy steps second, and no longer has Register all targets
+
+bugfixes:
+  - cimc_claim uses a single Redfish session per server and always deletes it, and reports a web GUI session that could not be released
+  - mgmt_nodes_ucs always deletes its standalone Redfish sessions, even when a task fails

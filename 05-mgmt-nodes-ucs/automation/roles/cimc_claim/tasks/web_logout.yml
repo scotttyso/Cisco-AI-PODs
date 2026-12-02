@@ -1,5 +1,8 @@
 ---
-# Release the web GUI session; the CIMC limits how many sessions it keeps. A failed logout is not an error.
+# Release the web GUI session; the CIMC limits how many sessions it keeps and refuses new logins when they are used up.
+# A logout that does not work never fails the run, but it is always reported, because an unreleased session locks
+# operators out of the CIMC until its timeout ends it. After the logout the session cookie is tried once more: a
+# connector that still answers means the session was not released.
 - name: "C-Series: log out of the CIMC web GUI"
   ansible.builtin.uri:
     url: "https://{{ cimc_session.ip }}/data/logout"
@@ -8,17 +11,58 @@
     headers: "{{ cimc_session.headers | combine({'Content-Type': 'application/x-www-form-urlencoded'}) }}"
     validate_certs: "{{ cimc_connector_validate_certs }}"
     use_proxy: false
-    status_code: [200, 201, 202, 203, 204]
+    status_code: [200, 201, 202, 203, 204, 400, 401, 403, 404, 405, 500, 502, 503]
     return_content: false
     timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_logout_raw
   when:
-    - cimc_session is defined
+    - cimc_session | default({}) | length > 0
     - cimc_session.sid | default('') | length > 0
   failed_when: false
   changed_when: false
   no_log: true
 
+- name: "C-Series: confirm the web GUI session of {{ cimc_target.name }} is closed"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_session.ip }}/connector/Systems"
+    method: GET
+    headers: "{{ cimc_session.headers }}"
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
+    status_code: [200, 401, 403, 404, 500, 502, 503]
+    return_content: false
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_logout_check
+  when:
+    - cimc_session | default({}) | length > 0
+    - cimc_session.sid | default('') | length > 0
+  failed_when: false
+  changed_when: false
+  no_log: true
+
+- name: "C-Series: warn that the web GUI session of {{ cimc_target.name }} was not released"
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: the web GUI session of {{ cimc_target.name }} ({{ cimc_target.ip }}) was not released: logout
+      returned HTTP {{ cimc_logout_raw.status | default(-1) }} and the session {{
+        'still answers' if cimc_logout_check.status | default(-1) == 200 else 'could not be checked' }}.
+      It stays open until the CIMC session timeout ends it.
+  when:
+    - cimc_logout_raw.status is defined
+    - cimc_logout_raw.status not in [200, 201, 202, 203, 204] or cimc_logout_check.status | default(-1) == 200
+
+- name: "C-Series: warn that the web GUI session of {{ cimc_target.name }} has no session id"
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: {{ cimc_target.name }} ({{ cimc_target.ip }}) opened a web GUI session but the login response had no
+      session id, so it cannot be logged out. It stays open until the CIMC session timeout ends it.
+  when:
+    - cimc_session | default({}) | length > 0
+    - cimc_session.sid | default('') | length == 0
+
 - name: "C-Series: forget the web GUI session"
   ansible.builtin.set_fact:
     cimc_session: {}
+    cimc_logout_raw: {}
+    cimc_logout_check: {}
   no_log: true

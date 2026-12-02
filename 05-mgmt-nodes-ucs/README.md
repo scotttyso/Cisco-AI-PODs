@@ -44,9 +44,11 @@ only the `sessionCookie` that the CIMC web GUI login (`POST /data/login`, with t
 web GUI does) returns, so `cimc_claim` logs in that way, reads the connector, and always logs out again
 (the CIMC limits its sessions). A failed login or connector read reports the HTTP status; the password and the
 Claim Code are never printed.
+Every session is released in an `always` section, so a failed step does not leave one open, and the logout is
+verified: a session that was not released is reported as a warning naming the server and the logout status.
 
-Before it looks at the Device Connector, `cimc_claim` always checks the CIMC's NTP and DNS servers (Redfish with
-basic authentication) against Initial Inventory > Shared services and sets only what is missing: NTP when it is
+Before it looks at the Device Connector, `cimc_claim` always checks the CIMC's NTP and DNS servers (over one Redfish
+session that is deleted afterwards, or basic authentication if the CIMC offers no Redfish sessions) against Initial Inventory > Shared services and sets only what is missing: NTP when it is
 disabled or a wanted server is absent, DNS when a wanted server is neither static nor DHCP-provided. A service the
 shared services do not define is not checked, and a CIMC whose Redfish is disabled is skipped unless the connector
 itself then reports NTP or DNS as the problem. It then enables a disabled Device Connector and, if the connector

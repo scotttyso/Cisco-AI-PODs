@@ -16,9 +16,7 @@
   ansible.builtin.uri:
     url: "https://{{ cimc_target.ip }}{{ cimc_rf.ethernet_collection }}"
     method: GET
-    url_username: "{{ cimc_target.user }}"
-    url_password: "{{ lookup('vars', cimc_target.password_var) }}"
-    force_basic_auth: true
+    headers: "{{ cimc_rf_headers }}"
     validate_certs: "{{ cimc_connector_validate_certs }}"
     use_proxy: false
     status_code: [200, 401, 403, 404, 500, 503]
@@ -42,9 +40,7 @@
   ansible.builtin.uri:
     url: "https://{{ cimc_target.ip }}{{ (cimc_dns_interfaces.content | from_json).Members[0]['@odata.id'] }}"
     method: GET
-    url_username: "{{ cimc_target.user }}"
-    url_password: "{{ lookup('vars', cimc_target.password_var) }}"
-    force_basic_auth: true
+    headers: "{{ cimc_rf_headers }}"
     validate_certs: "{{ cimc_connector_validate_certs }}"
     use_proxy: false
     status_code: [200, 401, 403, 404, 500, 503]
@@ -72,10 +68,7 @@
   ansible.builtin.uri:
     url: "https://{{ cimc_target.ip }}{{ (cimc_dns_interfaces.content | from_json).Members[0]['@odata.id'] }}"
     method: PATCH
-    url_username: "{{ cimc_target.user }}"
-    url_password: "{{ lookup('vars', cimc_target.password_var) }}"
-    force_basic_auth: true
-    headers: "{{ {'If-Match': cimc_dns_before.etag} if cimc_dns_before.etag is defined else {} }}"
+    headers: "{{ cimc_rf_headers | combine({'If-Match': cimc_dns_before.etag} if cimc_dns_before.etag is defined else {}) }}"
     body_format: json
     body:
       StaticNameServers: "{{ cimc_dns_wanted }}"
