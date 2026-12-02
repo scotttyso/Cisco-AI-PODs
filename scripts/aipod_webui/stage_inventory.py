@@ -11,6 +11,7 @@ import ipaddress
 import json
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -96,6 +97,22 @@ def nd_cluster_vars(cluster: dict, services: dict) -> tuple[dict, dict[str, dict
     return group, hosts
 
 
+def connector_proxy(services: dict) -> dict:
+    """The shared-services proxy as the Device Connector wants it: host, port, user and the vault reference of its
+    password. Credentials embedded in the URL are not used."""
+    proxy = services.get("proxy_servers") or {}
+    parts = urlsplit(str(proxy.get("https_proxy") or proxy.get("http_proxy") or ""))
+    try:
+        port = parts.port
+    except ValueError:
+        return {}
+    if not parts.hostname:
+        return {}
+    result = {"host": parts.hostname, "port": port or (443 if parts.scheme == "https" else 80),
+              "username": proxy.get("username") or "", "password_ref": proxy.get("password")}
+    return {key: value for key, value in result.items() if value not in ("", None)}
+
+
 def aipod_services(services: dict) -> dict:
     ntp = list(services.get("ntp_servers") or [])
     return {key: value for key, value in {
@@ -105,7 +122,8 @@ def aipod_services(services: dict) -> dict:
         "ntp_servers": ntp,
         "ntp_preferred_server": ntp[0] if ntp else "",
         "timezone": services.get("timezone", "UTC"),
-    }.items() if value not in ("", [])}
+        "proxy": connector_proxy(services),
+    }.items() if value not in ("", [], {})}
 
 
 DOMAIN_ROLES = ("fabric-interconnect", "x-direct")
@@ -333,7 +351,8 @@ def build(output_dir: Path, host_vars_dir: Path, rows: list[dict], services: dic
     default = organizations()[0]
     all_vars = {"intersight_api_uri": intersight.get("api_uri") or "https://intersight.com",
                 "intersight_resource_group_name": default["resource_group"],
-                "intersight_organization_name": default["organization"]}
+                "intersight_organization_name": default["organization"],
+                "cimc_connector_set_proxy": bool(intersight.get("connector_proxy"))}
     all_vars["aipod"] = aipod_services(services)
     _write(group_vars / "all.yml", all_vars)
 

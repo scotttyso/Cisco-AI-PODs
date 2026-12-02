@@ -1,0 +1,13 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.65 - Always check NTP and DNS, retry the connection, optional Device Connector proxy
+
+major_changes:
+  - cimc_claim always checks the CIMC NTP and DNS servers against the shared services before looking at the Device Connector and sets only what is missing
+  - cimc_claim asks the Device Connector to retry its connection after a change and while it reports a failure, then waits for Connected
+
+minor_changes:
+  - Claim Targets has an option, off by default, to set the shared-services proxy on each Device Connector and keep it correct on every claim
+
+bugfixes:
+  - cimc_claim waits for a server that reports Establishing Connection instead of failing it, and reports how long it waited

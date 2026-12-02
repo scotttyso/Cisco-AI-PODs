@@ -289,6 +289,22 @@ class SeedTest(unittest.TestCase):
                         names = {policy["name"] for policy in policies[policy_type]}
                         self.assertIn(reference, names, f"{filename}: {key}={reference}")
 
+    def test_the_connector_proxy_reaches_the_playbook_only_as_an_explicit_option(self):
+        rows = [{"hostname": "c245-1", "pid": "UCSC-C245-M8SX", "ip": "192.0.2.21"}]
+        services = {"ntp_servers": ["10.1.1.1"], "proxy_servers": {
+            "https_proxy": "http://svc:secret@proxy.example.com:3128", "username": "svc", "password": 2}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for state, expected in (({}, False), ({"intersight-registration": {"connector_proxy": True}}, True)):
+                stage_inventory.build(root, root / "vars", rows, services, state)
+                variables = yaml.safe_load((root / "inventory/group_vars/all.yml").read_text())
+                self.assertIs(variables["cimc_connector_set_proxy"], expected)
+                self.assertEqual(variables["aipod"]["proxy"],
+                                 {"host": "proxy.example.com", "port": 3128, "username": "svc", "password_ref": 2})
+                self.assertNotIn("secret", (root / "inventory/group_vars/all.yml").read_text())
+            stage_inventory.build(root, root / "vars", rows, {"ntp_servers": ["10.1.1.1"]}, {})
+            self.assertNotIn("proxy", yaml.safe_load((root / "inventory/group_vars/all.yml").read_text())["aipod"])
+
     def test_c_series_cimc_servers_have_their_own_claim_group_and_playbook(self):
         rows = [{"hostname": "c245-1", "pid": "UCSC-C245-M8SX", "ip": "192.0.2.21"},
                 {"hostname": "c220-1", "pid": "UCSC-C220-M7S", "ip": "192.0.2.22"},

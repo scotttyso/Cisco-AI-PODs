@@ -3,11 +3,6 @@
 # reference claim tool does, then wait for Connected. Servers that already report Connected are not changed.
 # Requires cimc_session. Reports what it did in cimc_prepare_note.
 
-- name: "C-Series: start the preparation record of {{ cimc_target.name }}"
-  ansible.builtin.set_fact:
-    cimc_prepare_done: []
-    cimc_prepare_note: ""
-
 - name: "C-Series: read the connector state of {{ cimc_target.name }} before preparing it"
   ansible.builtin.uri:
     url: "https://{{ cimc_target.ip }}/connector/Systems"
@@ -65,22 +60,83 @@
     cimc_prepare_done: "{{ cimc_prepare_done + ['The Device Connector was enabled.'] }}"
   when: cimc_enable_connector is not skipped
 
-- name: "C-Series: set the NTP servers of {{ cimc_target.name }} that report NTP as not configured"
-  ansible.builtin.include_tasks: configure_ntp.yml
+- name: "C-Series: check the Device Connector proxy of {{ cimc_target.name }}"
+  ansible.builtin.include_tasks: ensure_proxy.yml
+  when:
+    - cimc_prepare_raw.status == 200
+    - cimc_connector_set_proxy | bool
+    - aipod.proxy is defined
+
+# The checks that ran before the login already fixed NTP and DNS where the CIMC differed from the shared services. If
+# the connector still reports one of them, apply it regardless.
+- name: "C-Series: set the NTP servers of {{ cimc_target.name }} that still report NTP as not configured"
   when:
     - cimc_prepare_raw.status == 200
     - "'ntp' in (cimc_prepare_system.ConnectionState | default('') | lower)"
+    - not (cimc_ntp_changed | default(false) | bool)
+  block:
+    - name: "C-Series: locate the Redfish services of {{ cimc_target.name }}"
+      ansible.builtin.include_tasks: redfish_manager.yml
+      vars:
+        cimc_rf_required: true
+    - name: "C-Series: apply the NTP servers to {{ cimc_target.name }}"
+      ansible.builtin.include_tasks: ensure_ntp.yml
+      vars:
+        cimc_ntp_force: true
 
-- name: "C-Series: set the DNS servers of {{ cimc_target.name }} that report a DNS problem"
-  ansible.builtin.include_tasks: configure_dns.yml
+- name: "C-Series: set the DNS servers of {{ cimc_target.name }} that still report a DNS problem"
   when:
     - cimc_prepare_raw.status == 200
     - "'dns' in (cimc_prepare_system.ConnectionState | default('') | lower)"
+    - not (cimc_dns_changed | default(false) | bool)
+  block:
+    - name: "C-Series: locate the Redfish services of {{ cimc_target.name }}"
+      ansible.builtin.include_tasks: redfish_manager.yml
+      vars:
+        cimc_rf_required: true
+    - name: "C-Series: apply the DNS servers to {{ cimc_target.name }}"
+      ansible.builtin.include_tasks: ensure_dns.yml
+      vars:
+        cimc_dns_force: true
 
 - name: "C-Series: remember what was changed on {{ cimc_target.name }}"
   ansible.builtin.set_fact:
     cimc_prepare_note: "{{ cimc_prepare_done | join(' ') }}"
   when: cimc_prepare_raw.status == 200
+  no_log: true
+
+# After NTP, DNS or the proxy changed (or while the connector reports a failure), the connector keeps its failed state
+# until it is asked to connect again, which is what Retry Connection does in the Device Connector page. Best effort: a
+# refused request is reported in the note and the wait below still runs. A connector that is still establishing its
+# connection is not interrupted.
+- name: "C-Series: ask the Device Connector of {{ cimc_target.name }} to retry its connection"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_target.ip }}/connector/Connect"
+    method: "{{ cimc_connector_retry_method }}"
+    headers: "{{ cimc_session.headers }}"
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
+    status_code: [200, 201, 202, 204, 400, 401, 403, 404, 405, 409, 500, 502, 503, 504]
+    return_content: false
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_retry_connection
+  failed_when: false
+  changed_when: cimc_retry_connection.status | default(-1) in [200, 201, 202, 204]
+  when:
+    - cimc_prepare_raw.status == 200
+    - >-
+      cimc_prepare_note | length > 0 or (
+        (cimc_prepare_system.ConnectionState | default('') | lower | trim) != 'connected' and
+        'establishing' not in (cimc_prepare_system.ConnectionState | default('') | lower))
+  no_log: true
+
+- name: "C-Series: record that the retry request of {{ cimc_target.name }} was not accepted"
+  ansible.builtin.set_fact:
+    cimc_prepare_note: >-
+      {{ cimc_prepare_note }}The retry connection request returned HTTP {{ cimc_retry_connection.status | default(-1) }}.
+  when:
+    - cimc_retry_connection is not skipped
+    - cimc_retry_connection.status | default(-1) not in [200, 201, 202, 204]
   no_log: true
 
 - name: "C-Series: wait for {{ cimc_target.name }} to report Connected"
@@ -105,5 +161,30 @@
   changed_when: false
   when:
     - cimc_prepare_raw.status == 200
-    - cimc_prepare_note | length > 0
+    - >-
+      cimc_prepare_note | length > 0 or
+      (cimc_prepare_system.ConnectionState | default('') | lower | trim) != 'connected'
+  no_log: true
+
+- name: "C-Series: read the last state {{ cimc_target.name }} reported while waiting"
+  ansible.builtin.set_fact:
+    cimc_prepare_last_state: >-
+      {{ ((cimc_prepare_wait.content | from_json | first)
+          if (cimc_prepare_wait.content | from_json) is sequence and (cimc_prepare_wait.content | from_json) is not mapping
+          else (cimc_prepare_wait.content | from_json)).ConnectionState | default('') | trim }}
+  when:
+    - cimc_prepare_wait is not skipped
+    - cimc_prepare_wait.status | default(-1) == 200
+  no_log: true
+
+- name: "C-Series: record that {{ cimc_target.name }} did not reach Connected"
+  ansible.builtin.set_fact:
+    cimc_prepare_note: >-
+      {{ cimc_prepare_note }}After {{ cimc_prepare_wait.attempts | default(0) }} checks over about
+      {{ (cimc_prepare_wait.attempts | default(0) | int) * (cimc_connector_connect_delay_seconds | int) }} seconds it
+      still reported '{{ cimc_prepare_last_state }}'.
+  when:
+    - cimc_prepare_wait is not skipped
+    - cimc_prepare_wait.status | default(-1) == 200
+    - cimc_prepare_last_state | lower != 'connected'
   no_log: true

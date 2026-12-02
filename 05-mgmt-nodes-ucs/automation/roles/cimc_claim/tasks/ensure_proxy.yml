@@ -1,0 +1,85 @@
+---
+# Make the Device Connector proxy match the shared-services proxy, so the CIMC can reach Intersight through it. Only runs
+# when cimc_connector_set_proxy is on (a customer that lets the CIMCs reach Intersight directly leaves it off) and the
+# shared services define a proxy. The connector never returns its proxy password, so the proxy is rewritten only when its
+# host, port, type or user differs. Requires cimc_session and cimc_target.
+- name: "C-Series: read the connector proxy of {{ cimc_target.name }}"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_target.ip }}/connector/HttpProxies"
+    method: GET
+    headers: "{{ cimc_session.headers }}"
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
+    status_code: [200, 401, 403, 404, 500, 502, 503, 504]
+    return_content: true
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_proxy_before
+  failed_when: false
+  changed_when: false
+  no_log: true
+
+- name: "C-Series: compare the connector proxy of {{ cimc_target.name }} with the shared services"
+  ansible.builtin.set_fact:
+    cimc_proxy_current: >-
+      {{ ((cimc_proxy_before.content | from_json | first)
+          if (cimc_proxy_before.content | from_json) is sequence and (cimc_proxy_before.content | from_json) is not mapping
+          else (cimc_proxy_before.content | from_json)) if cimc_proxy_before.status | default(-1) == 200 else {} }}
+    cimc_proxy_needed: false
+  no_log: true
+
+- name: "C-Series: decide whether the connector proxy of {{ cimc_target.name }} must change"
+  ansible.builtin.set_fact:
+    cimc_proxy_needed: >-
+      {{ cimc_proxy_before.status | default(-1) == 200 and (
+           (cimc_proxy_current.ProxyType | default('') | lower) != 'manual' or
+           (cimc_proxy_current.ProxyHost | default('')) != aipod.proxy.host or
+           (cimc_proxy_current.ProxyPort | default(0) | int) != (aipod.proxy.port | int) or
+           (cimc_proxy_current.ProxyUsername | default('')) != (aipod.proxy.username | default(''))) }}
+  no_log: true
+
+# One expression, so the port stays an integer (the connector API takes a number, as the reference tool sends it).
+- name: "C-Series: build the connector proxy settings for {{ cimc_target.name }}"
+  ansible.builtin.set_fact:
+    cimc_proxy_payload: >-
+      {{ {
+        'ProxyHost': aipod.proxy.host,
+        'ProxyPort': aipod.proxy.port | int,
+        'ProxyType': 'Manual',
+        'ProxyUsername': aipod.proxy.username | default(''),
+        'ProxyPassword': (openshift | default({})).get('proxy_password_' ~ (aipod.proxy.password_ref | default('') | string), '')
+      } }}
+  when: cimc_proxy_needed | bool
+  no_log: true
+
+- name: "C-Series: set the connector proxy of {{ cimc_target.name }}"
+  ansible.builtin.uri:
+    url: "https://{{ cimc_target.ip }}/connector/HttpProxies"
+    method: PUT
+    headers: "{{ cimc_session.headers }}"
+    body_format: json
+    body: "{{ cimc_proxy_payload }}"
+    validate_certs: "{{ cimc_connector_validate_certs }}"
+    use_proxy: false
+    status_code: [200, 201, 202, 204, 400, 401, 403, 404, 500, 502, 503, 504]
+    return_content: false
+    timeout: "{{ cimc_connector_request_timeout }}"
+  register: cimc_proxy_put
+  failed_when: false
+  changed_when: cimc_proxy_put.status | default(-1) in [200, 201, 202, 204]
+  when: cimc_proxy_needed | bool
+  no_log: true
+
+- name: "C-Series: require the connector proxy change of {{ cimc_target.name }}"
+  ansible.builtin.assert:
+    that:
+      - cimc_proxy_put.status | default(-1) in [200, 201, 202, 204]
+    fail_msg: >-
+      {{ cimc_target.name }} ({{ cimc_target.ip }}) rejected the Device Connector proxy change with
+      HTTP {{ cimc_proxy_put.status | default(-1) }}.
+  when: cimc_proxy_needed | bool
+
+- name: "C-Series: record the connector proxy change of {{ cimc_target.name }}"
+  ansible.builtin.set_fact:
+    cimc_proxy_changed: true
+    cimc_prepare_done: "{{ cimc_prepare_done + ['The Device Connector proxy was set from the shared services.'] }}"
+  when: cimc_proxy_needed | bool

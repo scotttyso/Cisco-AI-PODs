@@ -13,3 +13,8 @@ cimc_connector_connect_retries: 18
 cimc_connector_connect_delay_seconds: 10
 cimc_connector_max_ntp_servers: 4
 cimc_connector_max_dns_servers: 2
+# Apply the shared-services proxy to each Device Connector (the CIMC's own route to Intersight). Off by default: the
+# shared-services proxy is usually this server's own proxy, and a customer that lets the CIMCs go direct must not get it.
+cimc_connector_set_proxy: false
+# The Device Connector request behind Retry Connection in its web page.
+cimc_connector_retry_method: POST

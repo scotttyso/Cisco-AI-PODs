@@ -1,5 +1,7 @@
 ---
-# Set the DNS servers of the CIMC from the shared services. Input: cimc_target. Uses Redfish (basic authentication).
+# Make the DNS servers of the CIMC include the shared services DNS servers. Input: cimc_target, cimc_rf and
+# cimc_dns_force. Static and DHCP-provided servers both count, so a server that already resolves through the wanted
+# servers is not modified; cimc_dns_force changes it regardless (the connector itself reported a DNS problem).
 - name: "C-Series: require DNS servers in the shared services for {{ cimc_target.name }}"
   ansible.builtin.assert:
     that:
@@ -8,9 +10,7 @@
     fail_msg: >-
       {{ cimc_target.name }} reports a DNS problem, but no DNS servers are set in
       Initial Inventory > Shared services, so there is nothing to apply. Add them and rerun.
-
-- name: "C-Series: locate the Redfish services of {{ cimc_target.name }}"
-  ansible.builtin.include_tasks: redfish_manager.yml
+  when: cimc_dns_force | default(false) | bool
 
 - name: "C-Series: read the management interfaces of {{ cimc_target.name }}"
   ansible.builtin.uri:
@@ -36,6 +36,7 @@
     fail_msg: >-
       {{ cimc_target.name }} ({{ cimc_target.ip }}) answered the management interfaces request with
       HTTP {{ cimc_dns_interfaces.status | default(-1) }}.
+  when: cimc_dns_force | default(false) | bool
 
 - name: "C-Series: read the DNS settings of {{ cimc_target.name }}"
   ansible.builtin.uri:
@@ -52,6 +53,19 @@
   register: cimc_dns_before
   failed_when: false
   changed_when: false
+  when: cimc_dns_interfaces.status | default(-1) == 200
+  no_log: true
+
+- name: "C-Series: compare the DNS settings of {{ cimc_target.name }} with the shared services"
+  ansible.builtin.set_fact:
+    cimc_dns_wanted: "{{ aipod.dns_servers[:(cimc_connector_max_dns_servers | int)] }}"
+    cimc_dns_needed: >-
+      {{ (cimc_dns_force | default(false) | bool) or (
+           cimc_dns_before is not skipped and cimc_dns_before.status | default(-1) == 200 and
+           (aipod.dns_servers[:(cimc_connector_max_dns_servers | int)]
+             | difference(((cimc_dns_before.content | from_json).StaticNameServers | default([]))
+                          + ((cimc_dns_before.content | from_json).NameServers | default([])))
+             | length > 0)) }}
   no_log: true
 
 - name: "C-Series: set the DNS servers of {{ cimc_target.name }}"
@@ -64,7 +78,7 @@
     headers: "{{ {'If-Match': cimc_dns_before.etag} if cimc_dns_before.etag is defined else {} }}"
     body_format: json
     body:
-      StaticNameServers: "{{ aipod.dns_servers[:(cimc_connector_max_dns_servers | int)] }}"
+      StaticNameServers: "{{ cimc_dns_wanted }}"
     validate_certs: "{{ cimc_connector_validate_certs }}"
     use_proxy: false
     status_code: [200, 202, 204, 400, 401, 403, 404, 405, 409, 412, 500, 503]
@@ -73,6 +87,7 @@
   register: cimc_dns_patch
   failed_when: false
   changed_when: cimc_dns_patch.status | default(-1) in [200, 202, 204]
+  when: cimc_dns_needed | bool
   no_log: true
 
 - name: "C-Series: require the DNS change of {{ cimc_target.name }}"
@@ -82,7 +97,10 @@
     fail_msg: >-
       {{ cimc_target.name }} ({{ cimc_target.ip }}) rejected the DNS change with
       HTTP {{ cimc_dns_patch.status | default(-1) }}.
+  when: cimc_dns_needed | bool
 
 - name: "C-Series: record the DNS change of {{ cimc_target.name }}"
   ansible.builtin.set_fact:
+    cimc_dns_changed: true
     cimc_prepare_done: "{{ cimc_prepare_done + ['DNS servers were set from the shared services.'] }}"
+  when: cimc_dns_needed | bool

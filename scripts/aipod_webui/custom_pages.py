@@ -325,6 +325,7 @@ def registration_form(handle) -> None:
         handle.save_state({"api_uri": (url.value or "").strip().rstrip("/") or "https://intersight.com",
                            "fi_username": (fi_user.value or "").strip() or "admin",
                            "cimc_username": (cimc_user.value or "").strip() or "admin",
+                           "connector_proxy": bool(connector_proxy.value),
                            "targets": model["targets"]})
         for name in ("devices", "account_name", "organization", "resource_group", "organizations"):
             handle.state().pop(name, None)
@@ -339,6 +340,13 @@ def registration_form(handle) -> None:
         url = ui.input("Intersight URL", value=state.get("api_uri", "https://intersight.com")).props(
             "outlined dense").classes("w-full")
         url.on("blur", lambda: persist(message=""))
+        connector_proxy = ui.checkbox(
+            "Set the shared-services proxy on each server's Device Connector",
+            value=bool(state.get("connector_proxy"))).props("dense")
+        connector_proxy.on_value_change(lambda: persist(message=""))
+        ui.label("Leave this off when the servers reach Intersight directly. The shared-services proxy is usually this "
+                 "server's own proxy; turn it on only when the servers must use it, and each claim then checks and "
+                 "corrects it.").classes("muted text-xs")
         CredentialsPanel(context, lambda: [INTERSIGHT_KEY_ID, INTERSIGHT_SECRET_KEY], title="API key", embedded=True,
                          on_change=handle.refresh_credentials)
         ui.label("Targets are claimed into the default organization and resource group. Create other "

@@ -79,6 +79,25 @@ class FakeCIMC(BaseHTTPRequestHandler):
     ntp_status = 204
     ntp_servers: list = []
     dns_servers: list = []
+    establishing: int = 0  # Systems reads that report "Establishing Connection" before the connector is Connected
+    ntp_configured = True
+    ntp_current: list = ["10.1.1.1", "10.1.1.2"]
+    dns_configured = True
+    redfish_enabled = True
+    proxy: dict = {"ProxyType": "Disabled", "ProxyHost": "", "ProxyPort": 0, "ProxyUsername": ""}
+    proxy_puts: list = []
+    needs_retry = True  # after a change the connector stays Not Connected until Retry Connection
+    retried = False
+
+    def ntp_state(self):
+        broken = (FakeCIMC.needs == "ntp" or not FakeCIMC.ntp_configured) and "ntp" not in FakeCIMC.fixed
+        return {"ProtocolEnabled": False, "NTPServers": []} if broken else {
+            "ProtocolEnabled": True, "NTPServers": FakeCIMC.ntp_current}
+
+    def dns_state(self):
+        broken = (FakeCIMC.needs == "dns" or not FakeCIMC.dns_configured) and "dns" not in FakeCIMC.fixed
+        return {"StaticNameServers": [], "NameServers": []} if broken else {
+            "StaticNameServers": ["10.2.2.1"], "NameServers": ["10.2.2.2"]}
 
     def log_message(self, *args):
         pass
@@ -102,6 +121,12 @@ class FakeCIMC(BaseHTTPRequestHandler):
         return self.headers.get("Authorization") == f"Basic {token}"
 
     def connection_state(self, payload):
+        changed = FakeCIMC.fixed or FakeCIMC.proxy_puts
+        if FakeCIMC.needs_retry and changed and not FakeCIMC.retried:
+            return "Not Connected"
+        if FakeCIMC.establishing > 0:
+            FakeCIMC.establishing -= 1
+            return "Establishing Connection"
         if FakeCIMC.needs == "ntp" and "ntp" not in FakeCIMC.fixed:
             return "NTP Not Configured"
         if FakeCIMC.needs == "dns" and "dns" not in FakeCIMC.fixed:
@@ -119,16 +144,30 @@ class FakeCIMC(BaseHTTPRequestHandler):
                 return self.reply(200, f"<loginRes><sidValue>{SID}</sidValue></loginRes>".encode(),
                                   [("Set-Cookie", f"sessionCookie={COOKIE}; Path=/")])
             return self.reply(200, b"<loginRes errorCode='1'/>")
+        if self.path == "/connector/Connect":
+            return self.do_POST_connect()
         if self.path == "/data/logout":
             FakeCIMC.log.append(("logout", form.get("sessionID") == SID and COOKIE in self.headers.get("Cookie", "")))
             return self.reply(200, b"<logoutRes/>")
         self.reply(404)
+
+    def do_POST_connect(self):
+        if self.path == "/connector/Connect" and COOKIE in self.headers.get("Cookie", ""):
+            FakeCIMC.log.append(("connect-retry",))
+            FakeCIMC.retried = True
+            return self.reply(204)
+        return self.reply(401)
 
     def do_PUT(self):
         data = json.loads(self.body() or "{}")
         if self.path == "/connector/Systems" and COOKIE in self.headers.get("Cookie", ""):
             FakeCIMC.log.append(("put", self.path, data))
             FakeCIMC.admin_state = bool(data.get("AdminState"))
+            return self.reply(200, b"{}")
+        if self.path == "/connector/HttpProxies" and COOKIE in self.headers.get("Cookie", ""):
+            FakeCIMC.log.append(("proxy-put",))
+            FakeCIMC.proxy_puts.append(data)
+            FakeCIMC.proxy = {key: data.get(key) for key in ("ProxyType", "ProxyHost", "ProxyPort", "ProxyUsername")}
             return self.reply(200, b"{}")
         self.reply(401)
 
@@ -139,6 +178,7 @@ class FakeCIMC(BaseHTTPRequestHandler):
         if not self.headers.get("If-Match"):
             return self.json_reply({"error": {"message": "If-Match is required"}}, 412)
         FakeCIMC.redfish.append(("patch", self.path, data))
+        FakeCIMC.log.append(("redfish-patch", self.path))
         if self.path == "/redfish/v1/Managers/CIMC/NetworkProtocol":
             if FakeCIMC.ntp_status >= 400:
                 return self.json_reply({"error": {"message": "NTP server list is invalid"}}, FakeCIMC.ntp_status)
@@ -155,14 +195,16 @@ class FakeCIMC(BaseHTTPRequestHandler):
                 return self.reply(401)
             FakeCIMC.redfish.append(("get", self.path))
             etag = [("ETag", 'W/"1"')]
+            if not FakeCIMC.redfish_enabled:
+                return self.reply(404)
             resources = {
                 "/redfish/v1/Managers": {"Members": [{"@odata.id": "/redfish/v1/Managers/CIMC"}]},
                 "/redfish/v1/Managers/CIMC": {"NetworkProtocol": {"@odata.id": "/redfish/v1/Managers/CIMC/NetworkProtocol"},
                                               "EthernetInterfaces": {"@odata.id": "/redfish/v1/Managers/CIMC/EthernetInterfaces"}},
-                "/redfish/v1/Managers/CIMC/NetworkProtocol": {"NTP": {"ProtocolEnabled": False, "NTPServers": []}},
+                "/redfish/v1/Managers/CIMC/NetworkProtocol": {"NTP": self.ntp_state()},
                 "/redfish/v1/Managers/CIMC/EthernetInterfaces": {"Members": [
                     {"@odata.id": "/redfish/v1/Managers/CIMC/EthernetInterfaces/eth0"}]},
-                "/redfish/v1/Managers/CIMC/EthernetInterfaces/eth0": {"StaticNameServers": []},
+                "/redfish/v1/Managers/CIMC/EthernetInterfaces/eth0": self.dns_state(),
             }
             if self.path in resources:
                 return self.json_reply(resources[self.path], headers=etag)
@@ -178,6 +220,8 @@ class FakeCIMC(BaseHTTPRequestHandler):
             payload["ConnectionState"] = self.connection_state(payload)
             payload["AdminState"] = FakeCIMC.admin_state
             return self.reply(FakeCIMC.systems_status, json.dumps([payload]).encode())
+        if self.path == "/connector/HttpProxies":
+            return self.reply(200, json.dumps([FakeCIMC.proxy]).encode())
         if self.path == "/connector/DeviceIdentifiers":
             return self.reply(200, json.dumps([{"Id": "FCH1234ABCD"}]).encode())
         if self.path == "/connector/SecurityTokens":
@@ -225,6 +269,16 @@ class CimcClaimRoleTests(unittest.TestCase):
         FakeCIMC.fixed = set()
         FakeCIMC.admin_state = True
         FakeCIMC.ntp_status = 204
+        FakeCIMC.claimed_marker = None
+        FakeCIMC.needs_retry = True
+        FakeCIMC.retried = False
+        FakeCIMC.establishing = 0
+        FakeCIMC.ntp_configured = True
+        FakeCIMC.ntp_current = ["10.1.1.1", "10.1.1.2"]
+        FakeCIMC.dns_configured = True
+        FakeCIMC.redfish_enabled = True
+        FakeCIMC.proxy = {"ProxyType": "Disabled", "ProxyHost": "", "ProxyPort": 0, "ProxyUsername": ""}
+        FakeCIMC.proxy_puts = []
 
     def run_play(self, password=PASSWORD, tasks=("web_login", "discover", "web_logout"), extra_environment=None):
         steps = "\n".join(f"""
@@ -315,12 +369,13 @@ class CimcClaimRoleTests(unittest.TestCase):
         self.assertEqual(json.loads((self.base / "state.json").read_text())["device_id"], "FCH1234ABCD")
 
 
-    def run_role(self, extra=(), aipod=None):
+    def run_role(self, extra=(), aipod=None, variables=None):
         (self.base / "intersight.log").unlink(missing_ok=True)
         marker = self.base / "claimed"
         marker.unlink(missing_ok=True)
         FakeCIMC.claimed_marker = marker
         inventory = self.base / "inventory.yml"
+        extra_variables = "".join(f"    {name}: {json.dumps(value)}\n" for name, value in (variables or {}).items())
         inventory.write_text(f"""---
 all:
   hosts:
@@ -331,7 +386,7 @@ all:
     vault_intersight_api_key_id: key-id
     vault_intersight_api_private_key: private-key
     vault_ucs_cimc_password: "{PASSWORD}"
-  children:
+{extra_variables}  children:
     ucs_cimc_registration:
       hosts:
         c245-1:
@@ -385,6 +440,9 @@ all:
         self.assertEqual(patches, [("patch", "/redfish/v1/Managers/CIMC/NetworkProtocol",
                                     {"NTP": {"ProtocolEnabled": True, "NTPServers": ["10.1.1.1", "10.1.1.2"]}})])
         self.assertIn("/asset/DeviceClaims", [call["path"] for call in self.intersight_calls()])
+        self.assertIn(("connect-retry",), FakeCIMC.log)
+        self.assertLess(FakeCIMC.log.index(("redfish-patch", "/redfish/v1/Managers/CIMC/NetworkProtocol")),
+                        FakeCIMC.log.index(("connect-retry",)))
         self.assertNotIn(PASSWORD, result.stdout + result.stderr)
         logins = [item for item in FakeCIMC.log if item[0] == "login"]
         self.assertEqual(len(logins), len([item for item in FakeCIMC.log if item[0] == "logout"]))
@@ -398,11 +456,16 @@ all:
                                     {"StaticNameServers": ["10.2.2.1", "10.2.2.2"]})])
         self.assertIn("/asset/DeviceClaims", [call["path"] for call in self.intersight_calls()])
 
-    def test_a_connected_server_is_left_exactly_as_it_is(self):
+    def test_a_connected_server_that_already_matches_is_checked_but_left_exactly_as_it_is(self):
         result = self.run_role()
         self.assertEqual(result.returncode, 0, result.stdout[-4000:])
-        self.assertEqual(FakeCIMC.redfish, [])
+        reads = [item[1] for item in FakeCIMC.redfish if item[0] == "get"]
+        self.assertIn("/redfish/v1/Managers/CIMC/NetworkProtocol", reads)
+        self.assertIn("/redfish/v1/Managers/CIMC/EthernetInterfaces/eth0", reads)
+        self.assertEqual([item for item in FakeCIMC.redfish if item[0] == "patch"], [])
         self.assertNotIn("put", [item[0] for item in FakeCIMC.log])
+        self.assertNotIn("proxy-put", [item[0] for item in FakeCIMC.log])
+        self.assertNotIn(("connect-retry",), FakeCIMC.log)
 
     def test_a_disabled_device_connector_is_enabled_first(self):
         FakeCIMC.admin_state = False
@@ -419,7 +482,7 @@ all:
         self.assertIn("rejected the NTP change with HTTP 400", result.stdout)
         self.assertIn("NTP server list is invalid", result.stdout)
         self.assertNotIn("/asset/DeviceClaims", [call["path"] for call in self.intersight_calls()])
-        self.assertEqual(FakeCIMC.log[-1], ("logout", True))
+        self.assertEqual(FakeCIMC.log, [("redfish-patch", "/redfish/v1/Managers/CIMC/NetworkProtocol")])
 
     def test_missing_ntp_servers_are_reported_instead_of_guessing(self):
         FakeCIMC.needs = "ntp"
@@ -428,13 +491,113 @@ all:
         self.assertIn("no NTP servers are set in", result.stdout)
         self.assertEqual([item for item in FakeCIMC.redfish if item[0] == "patch"], [])
 
+    def test_a_server_that_is_still_establishing_its_connection_is_waited_for_and_not_modified(self):
+        FakeCIMC.establishing = 4
+        result = self.run_role()
+        self.assertEqual(result.returncode, 0, result.stdout[-4000:])
+        self.assertEqual([item for item in FakeCIMC.redfish if item[0] == "patch"], [])
+        self.assertNotIn("put", [item[0] for item in FakeCIMC.log])
+        self.assertIn("/asset/DeviceClaims", [call["path"] for call in self.intersight_calls()])
+
+    def test_a_connection_that_never_establishes_reports_how_long_it_was_waited_for(self):
+        FakeCIMC.establishing = 1000
+        result = self.run_role(extra=("-e", "cimc_connector_connect_retries=3"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("is not ready to be claimed", result.stdout)
+        self.assertIn("After 3 checks", result.stdout)
+        self.assertIn("still reported 'Establishing Connection'", result.stdout)
+        self.assertNotIn("/asset/DeviceClaims", [call["path"] for call in self.intersight_calls()])
+
+    def test_ntp_and_dns_are_corrected_before_the_device_connector_is_looked_at(self):
+        # The connector reports Connected, so only the always-run check can notice that the CIMC differs.
+        FakeCIMC.ntp_configured = False
+        FakeCIMC.dns_configured = False
+        result = self.run_role()
+        self.assertEqual(result.returncode, 0, result.stdout[-4000:])
+        patches = [item for item in FakeCIMC.log if item[0] == "redfish-patch"]
+        self.assertEqual([item[1] for item in patches], ["/redfish/v1/Managers/CIMC/NetworkProtocol",
+                                                          "/redfish/v1/Managers/CIMC/EthernetInterfaces/eth0"])
+        self.assertLess(FakeCIMC.log.index(patches[-1]), FakeCIMC.log.index(("login", True)))
+        self.assertIn("/asset/DeviceClaims", [call["path"] for call in self.intersight_calls()])
+
+    def test_extra_servers_already_on_the_cimc_do_not_cause_a_change(self):
+        FakeCIMC.ntp_current = ["10.9.9.9", "10.1.1.2", "10.1.1.1"]
+        result = self.run_role()
+        self.assertEqual(result.returncode, 0, result.stdout[-4000:])
+        self.assertEqual([item for item in FakeCIMC.log if item[0] == "redfish-patch"], [])
+
+    def test_services_missing_from_the_shared_services_are_not_checked(self):
+        result = self.run_role(aipod={"dns_servers": ["10.2.2.1"]})
+        self.assertEqual(result.returncode, 0, result.stdout[-4000:])
+        reads = [item[1] for item in FakeCIMC.redfish if item[0] == "get"]
+        self.assertNotIn("/redfish/v1/Managers/CIMC/NetworkProtocol", reads)
+
+    def test_a_cimc_with_redfish_disabled_is_still_claimed_when_it_is_connected(self):
+        FakeCIMC.redfish_enabled = False
+        result = self.run_role()
+        self.assertEqual(result.returncode, 0, result.stdout[-4000:])
+        self.assertIn("/asset/DeviceClaims", [call["path"] for call in self.intersight_calls()])
+
+    def test_a_cimc_with_redfish_disabled_that_needs_ntp_says_so(self):
+        FakeCIMC.redfish_enabled = False
+        FakeCIMC.needs = "ntp"
+        result = self.run_role()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("answered the Redfish managers request with HTTP 404", result.stdout)
+
+    PROXY = {"host": "proxy.example.com", "port": 3128, "username": "svc", "password_ref": 1}
+
+    def proxy_aipod(self):
+        return {"ntp_servers": ["10.1.1.1", "10.1.1.2"], "dns_servers": ["10.2.2.1"], "proxy": self.PROXY}
+
+    def test_the_connector_proxy_is_left_alone_unless_the_option_is_on(self):
+        result = self.run_role(aipod=self.proxy_aipod())
+        self.assertEqual(result.returncode, 0, result.stdout[-4000:])
+        self.assertNotIn("/connector/HttpProxies", [item[1] for item in FakeCIMC.log if item[0] == "get"])
+        self.assertEqual(FakeCIMC.proxy_puts, [])
+
+    def test_the_connector_proxy_is_set_from_the_shared_services_when_the_option_is_on(self):
+        result = self.run_role(aipod=self.proxy_aipod(), variables={
+            "cimc_connector_set_proxy": True, "openshift": {"proxy_password_1": "Proxy-Pass-Value"}})
+        self.assertEqual(result.returncode, 0, result.stdout[-4000:])
+        self.assertEqual(FakeCIMC.proxy_puts, [{"ProxyHost": "proxy.example.com", "ProxyPort": 3128, "ProxyType": "Manual",
+                                                "ProxyUsername": "svc", "ProxyPassword": "Proxy-Pass-Value"}])
+        self.assertNotIn("Proxy-Pass-Value", result.stdout + result.stderr)
+        self.assertIn("/asset/DeviceClaims", [call["path"] for call in self.intersight_calls()])
+
+    def test_a_retry_connection_request_that_is_refused_does_not_stop_the_claim_and_is_reported(self):
+        FakeCIMC.needs = "ntp"
+        FakeCIMC.needs_retry = False
+        result = self.run_role(extra=("-e", "cimc_connector_retry_method=GET"))
+        self.assertEqual(result.returncode, 0, result.stdout[-4000:])
+        self.assertNotIn(("connect-retry",), FakeCIMC.log)
+        self.assertIn("/asset/DeviceClaims", [call["path"] for call in self.intersight_calls()])
+
+    def test_the_connection_is_retried_after_the_connector_proxy_is_set(self):
+        result = self.run_role(aipod=self.proxy_aipod(), variables={"cimc_connector_set_proxy": True})
+        self.assertEqual(result.returncode, 0, result.stdout[-4000:])
+        self.assertLess(FakeCIMC.log.index(("proxy-put",)), FakeCIMC.log.index(("connect-retry",)))
+        self.assertIn("/asset/DeviceClaims", [call["path"] for call in self.intersight_calls()])
+
+    def test_a_connector_proxy_that_already_matches_is_not_rewritten(self):
+        FakeCIMC.proxy = {"ProxyType": "Manual", "ProxyHost": "proxy.example.com", "ProxyPort": 3128, "ProxyUsername": "svc"}
+        result = self.run_role(aipod=self.proxy_aipod(), variables={"cimc_connector_set_proxy": True})
+        self.assertEqual(result.returncode, 0, result.stdout[-4000:])
+        self.assertIn("/connector/HttpProxies", [item[1] for item in FakeCIMC.log if item[0] == "get"])
+        self.assertEqual(FakeCIMC.proxy_puts, [])
+
+    def test_the_option_does_nothing_when_the_shared_services_have_no_proxy(self):
+        result = self.run_role(variables={"cimc_connector_set_proxy": True})
+        self.assertEqual(result.returncode, 0, result.stdout[-4000:])
+        self.assertEqual(FakeCIMC.proxy_puts, [])
+
     def test_a_state_the_controller_cannot_fix_is_not_touched(self):
         FakeCIMC.system_payload = [dict(UNCLAIMED[0], ConnectionState="Intersight Unreachable")]
         result = self.run_role()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("is not ready to be claimed", result.stdout)
         self.assertIn("Intersight Unreachable", result.stdout)
-        self.assertEqual(FakeCIMC.redfish, [])
+        self.assertEqual([item for item in FakeCIMC.redfish if item[0] == "patch"], [])
 
     def test_the_whole_role_refuses_a_server_claimed_by_another_account(self):
         FakeCIMC.system_payload = [dict(UNCLAIMED[0], AccountOwnershipState="Claimed", AccountOwnershipName="someone-else",

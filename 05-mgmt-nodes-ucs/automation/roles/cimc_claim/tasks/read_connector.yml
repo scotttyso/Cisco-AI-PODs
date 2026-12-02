@@ -1,5 +1,9 @@
 ---
 # Log in, read the connector, and always log out, even when the read fails. Input: cimc_target. Sets cimc_state.
+- name: "C-Series: check NTP and DNS of {{ cimc_target.name }} before the Device Connector"
+  ansible.builtin.include_tasks: check_services.yml
+  when: cimc_connector_prepare | bool
+
 - name: "C-Series: read the connector of {{ cimc_target.name }}"
   block:
     - name: "C-Series: log in to {{ cimc_target.name }}"

@@ -6,6 +6,18 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.1.65] - 2026-12-02
+
+### Changed
+- `cimc_claim` now always checks the CIMC's NTP and DNS servers against the shared services before it looks at the Device Connector, instead of only reacting to the connector's state, and sets only what is missing: NTP when it is disabled or a wanted server is absent, DNS when a wanted server is neither static nor DHCP-provided. Servers that already match are not modified. Services the shared services do not define are not checked, and a CIMC with Redfish disabled is skipped unless the connector itself reports NTP or DNS as the problem.
+- After NTP, DNS or the proxy was changed, and while the connector reports a failure, the role asks the connector to retry its connection (the Retry Connection request, `POST /connector/Connect`) and then waits for `Connected`. A refused request is reported and does not stop the run. The method is `cimc_connector_retry_method`; it has not been confirmed against a real CIMC.
+
+### Added
+- Claim Targets: **Set the shared-services proxy on each server's Device Connector**, off by default. When on and the shared services define a proxy, each claim compares the Device Connector proxy with it and corrects it (`/connector/HttpProxies`). It is off by default because the shared-services proxy is normally this server's own proxy, and a customer whose servers reach Intersight directly must not get it.
+
+### Fixed
+- `cimc_claim` failed a server that reported `Establishing Connection` with "not ready to be claimed". It now waits (up to `cimc_connector_connect_retries` x `cimc_connector_connect_delay_seconds`, 18 x 10 seconds by default) for every server that is not yet `Connected`, without interrupting a connector that is still establishing, and the failure message says how many times it checked and what state the server still reported.
+
 ## [0.1.64] - 2026-12-02
 
 ### Added

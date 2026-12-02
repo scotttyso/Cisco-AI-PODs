@@ -1,0 +1,34 @@
+---
+# Always check the management controller's NTP and DNS before looking at the Device Connector, and fix what is missing.
+# These do not need the web session. Services that the shared services do not define are not checked, and a CIMC whose
+# Redfish cannot be read is skipped here (the connector state decides later whether that matters).
+- name: "C-Series: start the preparation record of {{ cimc_target.name }}"
+  ansible.builtin.set_fact:
+    cimc_prepare_done: []
+    cimc_prepare_note: ""
+    cimc_ntp_changed: false
+    cimc_dns_changed: false
+    cimc_proxy_changed: false
+
+- name: "C-Series: locate the Redfish services of {{ cimc_target.name }}"
+  ansible.builtin.include_tasks: redfish_manager.yml
+  vars:
+    cimc_rf_required: false
+  when: >-
+    (aipod.ntp_servers | default([]) | length > 0) or (aipod.dns_servers | default([]) | length > 0)
+
+- name: "C-Series: check the NTP servers of {{ cimc_target.name }}"
+  ansible.builtin.include_tasks: ensure_ntp.yml
+  vars:
+    cimc_ntp_force: false
+  when:
+    - cimc_rf_ok | default(false) | bool
+    - aipod.ntp_servers | default([]) | length > 0
+
+- name: "C-Series: check the DNS servers of {{ cimc_target.name }}"
+  ansible.builtin.include_tasks: ensure_dns.yml
+  vars:
+    cimc_dns_force: false
+  when:
+    - cimc_rf_ok | default(false) | bool
+    - aipod.dns_servers | default([]) | length > 0

@@ -45,12 +45,24 @@ web GUI does) returns, so `cimc_claim` logs in that way, reads the connector, an
 (the CIMC limits its sessions). A failed login or connector read reports the HTTP status; the password and the
 Claim Code are never printed.
 
-Before claiming, `cimc_claim` prepares the connector only when its own state calls for it: it enables a
-disabled Device Connector, sets the NTP servers from Initial Inventory > Shared services when the connector
-reports `NTP Not Configured`, and sets the DNS servers when it reports a DNS problem (both over Redfish with
-basic authentication, as the reference tools do), then waits for `Connected`. A server that already reports
-`Connected` is not changed, and any other state (for example `Intersight Unreachable`) is reported, not
-modified. Set `cimc_connector_prepare: false` to turn the preparation off.
+Before it looks at the Device Connector, `cimc_claim` always checks the CIMC's NTP and DNS servers (Redfish with
+basic authentication) against Initial Inventory > Shared services and sets only what is missing: NTP when it is
+disabled or a wanted server is absent, DNS when a wanted server is neither static nor DHCP-provided. A service the
+shared services do not define is not checked, and a CIMC whose Redfish is disabled is skipped unless the connector
+itself then reports NTP or DNS as the problem. It then enables a disabled Device Connector and, if the connector
+still reports NTP or DNS, applies it regardless.
+
+When **Set the shared-services proxy on each server's Device Connector** is on (Claim Targets, Intersight account)
+and the shared services define a proxy, each run also compares the connector's proxy with it and rewrites it when
+the host, port, type or user differs (the connector never returns its password, so a password alone is not
+compared). It is off by default because the shared-services proxy is normally this server's own proxy; a customer
+whose servers reach Intersight directly must not get it. Credentials embedded in the proxy URL are not used; set the
+user and password reference in Shared services.
+
+After any change, or while the connector reports a failure other than `Establishing Connection`, the role sends the
+request behind **Retry Connection** (`POST /connector/Connect`, `cimc_connector_retry_method`) and waits for
+`Connected`. A refused request is reported in the failure message and does not stop the run. A server that already
+matches and reports `Connected` is not modified. Set `cimc_connector_prepare: false` to turn all of this off.
 Explicit test/recovery reclaim requires the separate
 `automation/playbooks/reclaim_mgmt_nodes_intersight.yml` entrypoint and
 `-e ucs_intersight_allow_reclaim=true`.
