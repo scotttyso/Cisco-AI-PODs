@@ -231,6 +231,99 @@ def password_dialog():
     dialog.open()
 
 
+def proxy_dialog():
+    """Configure HTTP/HTTPS proxy settings for the deployment environment."""
+    with ui.dialog() as dialog, ui.card().classes("dialog-surface").style("width:min(600px,94vw)"):
+        ui.label("Proxy Settings").classes("section-title")
+        ui.label("Configure HTTP/HTTPS proxy for Ansible and Python scripts").classes("muted text-sm")
+        
+        # Get current proxy settings from the active environment
+        env_manager = ENVIRONMENTS
+        active_env = read_active(app.storage.user, env_manager)
+        env_ctx = env_manager.context(active_env)
+        
+        try:
+            current_settings = env_ctx.store.shared_services() or {}
+            proxy_settings = current_settings.get("proxy_servers", {})
+        except Exception:
+            proxy_settings = {}
+        
+        with ui.element("div").classes("w-full gap-3").style("display:flex;flex-direction:column"):
+            http_proxy = ui.input("HTTP proxy URL", value=proxy_settings.get("http_proxy", "")).props("outlined").classes("w-full").tooltip("e.g., http://proxy.example.com:8080")
+            https_proxy = ui.input("HTTPS proxy URL", value=proxy_settings.get("https_proxy", "")).props("outlined").classes("w-full").tooltip("e.g., http://proxy.example.com:8080")
+            
+            ui.label("Authentication (optional)").classes("text-sm font-semibold mt-3")
+            proxy_user = ui.input("Proxy username", value=proxy_settings.get("username", "")).props("outlined").classes("w-full")
+            proxy_pass = ui.input("Proxy password", password=True, password_toggle_button=True).props("outlined autocomplete=new-password").classes("w-full")
+            
+            ui.label("No-Proxy (bypass list)").classes("text-sm font-semibold mt-3")
+            ui.label("Hosts/domains that should bypass the proxy (comma or newline separated)").classes("muted text-xs")
+            no_proxy_text = ui.textarea(value="\n".join(proxy_settings.get("no_proxy", []))).props("outlined rows=4").classes("w-full")
+            
+            ui.label("Common entries to add:").classes("text-xs muted mt-2")
+            with ui.row().classes("gap-1"):
+                async def add_recommended():
+                    current = set(no_proxy_text.value.split())
+                    recommended = {"localhost", "127.0.0.1", ".cluster.local", ".svc.cluster.local", "198.18.0.0/16"}
+                    merged = sorted(current | recommended)
+                    no_proxy_text.set_value("\n".join(merged))
+                
+                ui.button("Add recommended", on_click=add_recommended).props("outline dense")
+                ui.button("Clear", on_click=lambda: no_proxy_text.set_value("")).props("outline dense negative")
+        
+        async def save_proxy():
+            try:
+                # Get current shared services
+                settings = env_ctx.store.shared_services() or {}
+                
+                # Build proxy settings
+                proxy_config = {}
+                if http_proxy.value:
+                    proxy_config["http_proxy"] = http_proxy.value
+                if https_proxy.value:
+                    proxy_config["https_proxy"] = https_proxy.value
+                if proxy_user.value:
+                    proxy_config["username"] = proxy_user.value
+                if proxy_pass.value:
+                    # Note: password will be stored in vault, not plain text
+                    # For now, we store it as reference - actual implementation depends on vault integration
+                    proxy_config["password"] = "vault_proxy_password"  # Placeholder
+                
+                # Parse no_proxy list
+                no_proxy_list = [line.strip() for line in no_proxy_text.value.split() if line.strip()]
+                if no_proxy_list:
+                    proxy_config["no_proxy"] = no_proxy_list
+                
+                # Update shared services
+                if proxy_config:
+                    settings["proxy_servers"] = proxy_config
+                elif "proxy_servers" in settings:
+                    del settings["proxy_servers"]
+                
+                # Save to environment
+                env_ctx.store.save_shared_services(settings)
+                
+                # Store proxy password in vault if provided
+                if proxy_pass.value:
+                    try:
+                        vault = env_ctx.vault
+                        if vault:
+                            vault.set("proxy_password", proxy_pass.value)
+                    except Exception as e:
+                        ui.notify(f"Warning: Could not save proxy password to vault: {e}", type="warning")
+                
+                dialog.close()
+                ui.notify("Proxy settings saved", type="positive")
+            except Exception as e:
+                ui.notify(f"Error saving proxy settings: {e}", type="negative")
+        
+        with ui.row().classes("w-full justify-end gap-2 mt-4"):
+            ui.button("Cancel", on_click=dialog.close).props("flat")
+            ui.button("Save", icon="save", on_click=save_proxy)
+    
+    dialog.open()
+
+
 def updates_dialog():
     with ui.dialog() as dialog, ui.card().classes("dialog-surface").style("width:min(900px,94vw);max-width:900px"):
         ui.label("Software updates").classes("section-title")
@@ -718,6 +811,7 @@ def workspace_page():
                 "Active environment: every page reads and saves this environment's files and vault")
             ui.label(app.storage.user["username"]).classes("account-name")
             configure_theme()
+            ui.button(icon="settings_ethernet", on_click=proxy_dialog).props("flat round").tooltip("Configure proxy settings")
             ui.button(icon="system_update", on_click=updates_dialog).props("flat round").tooltip("Check for software updates")
             ui.button(icon="manage_accounts", on_click=password_dialog).props("flat round").tooltip("Change password")
             ui.button(icon="logout", on_click=logout).props("flat round").tooltip("Sign out")
