@@ -18,7 +18,7 @@ from uuid import uuid4
 import yaml
 from nicegui import run, ui
 
-from . import custom_pages, intersight_policies, ocp_access, seeds, stage_inventory
+from . import custom_pages, intersight_import_page, intersight_policies, ocp_access, seeds, stage_inventory
 from .dhcp_model import build_dhcp_model, default_gateway, host_interfaces, suggest_network
 from .panels import (Action, CredentialsPanel, FileSpec, JobConsole, RunContext, UiContext, Workbench, Workbenches,
                      collapsible,
@@ -1173,6 +1173,14 @@ SECTIONS = (
                         "file.",
                         "Use the upload button in each Variables section to add your own YAML files (listed as "
                         "uploads/...); they are deployed with this page's files.",), group="Intersight"),
+        PageSpec("intersight-import", "Import Configuration", "cloud_download", "06-workload-nodes-ucs",
+                 "Read pools, policies, profiles, and templates from Intersight and write them as YAML files that "
+                 "follow the Cisco AI PODs schema.",
+                 secrets=lambda handle: [INTERSIGHT_KEY_ID, INTERSIGHT_SECRET_KEY], inline_secrets=True,
+                 form=intersight_import_page.import_form, group="Intersight",
+                 notes=("Nothing is changed in Intersight. Only attributes defined in the schema are imported, and "
+                        "values equal to the schema default are left out. Secrets are never returned by Intersight; "
+                        "set them in the vault.",)),
         PageSpec("hgx-nodes", "HGX Servers", "developer_board", "06-workload-nodes-ucs",
                  "HGX/MGX nodes (C845A / C880A / C885A) managed through the BMC Redfish API (not Intersight). Collected MACs pre-fill "
                  "the OpenShift node inventory and the NVIDIA Network Operator rules. The variables set the BMC "
@@ -1295,6 +1303,11 @@ SECTIONS = (
                  secrets=lambda handle: PHASE2_SECRETS(handle) + [GITOPS_TOKEN],
                  form=custom_pages.gitops_form, group="OpenShift"),
     )),
+    Section("security", "Security", "shield", (
+        PageSpec("ai-defense", "AI Defense", "gpp_good", "",
+                 "Cisco AI Defense validation and runtime protection for the models and applications that run on the "
+                 "cluster."),
+    )),
     Section("observability", "Splunk Observability", "query_stats", (
         PageSpec("splunk", "Deployment", "insights", "09-ai-workloads",
                  "Splunk OpenTelemetry Collector for the cluster. otel_collector.proxy is filled from the Initial Inventory "
@@ -1316,21 +1329,31 @@ PAGES = {page.key: page for section in SECTIONS for page in section.pages}
 
 # --------------------------------------------------------------------------------------------------- page builders
 
+PAGE_DOCS = Path("docs/ui")
+
+
+def documentation_file(context: UiContext, spec: PageSpec) -> Path | None:
+    """The page's own guide (``docs/ui/<page key>.md``), else its stage README."""
+    page = context.repository / PAGE_DOCS / f"{spec.key}.md"
+    if page.is_file():
+        return page
+    readme = context.repository / spec.stage / "README.md" if spec.stage else None
+    return readme if readme and readme.is_file() else None
+
+
 def stage_overview(context: UiContext, spec: PageSpec) -> None:
-    with ui.row().classes("w-full items-start justify-between no-wrap gap-4"):
-        with ui.column().classes("gap-1").style("min-width:0"):
-            ui.label(spec.full_title).classes("section-title")
-            ui.label(spec.summary).classes("muted")
-        if spec.stage:
-            ui.badge(spec.stage, color="primary").props("outline")
+    with ui.column().classes("gap-1 w-full").style("min-width:0"):
+        ui.label(spec.full_title).classes("section-title")
+        ui.label(spec.summary).classes("muted")
     for note in spec.notes:
         with ui.row().classes("w-full items-center gap-2 mt-2 no-wrap"):
             ui.icon("info").style("color:var(--muted)")
             ui.label(note).classes("muted text-sm")
-    readme = context.repository / spec.stage / "README.md" if spec.stage else None
-    if readme and readme.is_file():
-        with collapsible("Stage README", "menu_book", value=False, classes="mt-3"):
-            ui.markdown(inline_images(readme.read_text(encoding="utf-8")[:20000], readme.parent)).classes("w-full stage-readme")
+    documentation = documentation_file(context, spec)
+    if documentation:
+        with collapsible("Documentation", "menu_book", value=False, classes="mt-3"):
+            ui.markdown(inline_images(documentation.read_text(encoding="utf-8")[:20000], documentation.parent)).classes(
+                "w-full stage-readme")
 
 
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".svg": "image/svg+xml"}

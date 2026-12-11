@@ -6,6 +6,18 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.1.67] - 2026-12-11
+
+### Added
+- `day2/scripts/openshift_ldap_sync_update_ca.py`: replaces the LDAP CA certificate (`ca.crt`) in both the `ldap-ca-cert` ConfigMap in `openshift-config` and the `ldap-sync` Secret, from the LDAP server's certificate chain or a file; documented in `day2/docs/openshift_ldap_sync_update_ca.md`.
+- Compute > Intersight > **Import Configuration**: reads pools, policies, profiles, and templates from Intersight (choose organizations, types, and an optional name filter) and writes schema-conforming YAML files to the UCS Domains or UCS Servers uploads folder. Only attributes defined in `schema/cisco-ai-pods.json` are imported, values equal to the schema default are left out, relationships are written as policy names (`organization/name` for shared organizations), child objects such as VLANs, port channels, and vNICs are included, and every file is checked against the schema.
+- **Security** tab with an **AI Defense** page (placeholder for the AI Defense configuration).
+- A progress timeline across the top of every page (Environment Preparation through the last tab); each step is a link to that tab.
+- Page-specific **Documentation** guides in `docs/ui/<page key>.md`; Environment Preparation (Initial Inventory, DHCP Bootstrap, DNS Manager, File Server) now describes what its own page does and the steps to follow.
+
+### Changed
+- The **Stage README** panel is now **Documentation** and shows the page's own guide, falling back to the stage README for pages without one. The stage name badge in the upper right of each page was removed.
+
 ## [0.1.66] - 2026-12-02
 
 ### Changed

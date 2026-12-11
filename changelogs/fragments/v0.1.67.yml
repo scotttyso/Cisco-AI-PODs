@@ -1,0 +1,12 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.67 - Intersight Import Configuration, Security tab, deployment timeline, page documentation
+
+major_changes:
+  - Compute > Intersight > Import Configuration reads pools, policies, profiles, and templates from Intersight and writes schema-conforming YAML files to the UCS Domains or UCS Servers uploads folder
+
+minor_changes:
+  - Added a Security tab with an AI Defense page
+  - Added a progress timeline across the top of every Automation UI page
+  - The Stage README panel is now Documentation and shows a page-specific guide (docs/ui), and the stage badge was removed
+  - Added day2/scripts/openshift_ldap_sync_update_ca.py to replace the LDAP CA certificate in the ldap-ca-cert ConfigMap and the ldap-sync Secret

@@ -1,0 +1,183 @@
+import sys
+import unittest
+from pathlib import Path
+
+import yaml
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPOSITORY / "scripts"))
+from aipod_webui import intersight_import as ii  # noqa: E402
+
+SCHEMA = REPOSITORY / "schema" / "cisco-ai-pods.json"
+ORG = {"Moid": "org-1", "Name": "default"}
+SHARED = {"Moid": "org-2", "Name": "shared"}
+
+
+def stub(moid, object_type, path):
+    return {"ClassId": "mo.MoRef", "ObjectType": object_type, "Moid": moid,
+            "link": f"https://intersight.com/api/v1/{path}/{moid}"}
+
+
+class FakeApi:
+    """Answers the few queries the importer makes from a dictionary of endpoint -> objects."""
+
+    def __init__(self, data, singles=None):
+        self.data, self.singles, self.calls = data, singles or {}, []
+
+    def organizations(self):
+        return [ORG, SHARED]
+
+    def list(self, uri, filter="", select="", expand=""):
+        self.calls.append((uri, filter))
+        items = self.data.get(uri, [])
+        import re
+        moids = re.search(r"Moid in \(([^)]*)\)", filter)
+        if moids and not re.search(r"/Moid in", filter):
+            wanted = set(re.findall(r"'([^']+)'", moids.group(1)))
+            return [item for item in items if item["Moid"] in wanted]
+        parent = re.search(r"(\w+)/Moid in \(([^)]*)\)", filter)
+        if parent:
+            wanted = set(re.findall(r"'([^']+)'", parent.group(2)))
+            return [item for item in items if (item.get(parent.group(1)) or {}).get("Moid") in wanted]
+        org = re.search(r"Organization/Moid eq '([^']+)'", filter)
+        if org:
+            items = [item for item in items if item["Organization"]["Moid"] == org.group(1)]
+        return items
+
+    def get(self, path, params=None):
+        return self.singles[path.rsplit("/", 1)[-1]]
+
+
+class ImportTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.model = ii.SchemaModel.load(SCHEMA)
+
+    def importer(self, data, singles=None):
+        importer = ii.Importer(FakeApi(data, singles), self.model)
+        importer.organizations()
+        return importer
+
+    def run_import(self, importer, org, category, key):
+        rows = importer.discover(org, [(category, key)])
+        return importer.run(rows)
+
+    def test_catalog_uses_the_schema_endpoints(self):
+        catalog = {(item.category, item.key): item for item in self.model.catalog()}
+        self.assertEqual(catalog[("pools", "ip")].uri, "ippool/Pools")
+        self.assertEqual(catalog[("templates", "domain")].uri, "fabric/SwitchClusterProfileTemplates")
+        self.assertEqual(catalog[("pools", "wwnn")].filter, "PoolPurpose eq 'WWNN'")
+        self.assertNotIn(("profiles", "unified_edge"), catalog)
+
+    def test_policy_keeps_only_schema_attributes_and_drops_defaults(self):
+        policy = {"Moid": "p1", "Name": "NTP", "Description": "", "Enabled": True, "Timezone": "America/New_York",
+                  "NtpServers": ["0.pool.ntp.org", "1.pool.ntp.org"], "AccountMoid": "x", "Organization": ORG,
+                  "Tags": [{"Key": "site", "Value": "lab"}, {"Key": "Intersight.Internal", "Value": "1"}]}
+        result = self.run_import(self.importer({"ntp/Policies": [policy]}), ORG, "policies", "ntp")
+        item = result.documents["default"]["policies"]["ntp"][0]
+        self.assertEqual(item["name"], "NTP")
+        self.assertEqual(item["ntp_servers"], ["0.pool.ntp.org", "1.pool.ntp.org"])
+        self.assertEqual(item["timezone"], "America/New_York")
+        self.assertEqual(item["tags"], [{"key": "site", "value": "lab"}])
+        self.assertNotIn("enabled", item)
+        self.assertNotIn("AccountMoid", item)
+        self.assertNotIn("description", item)
+
+    def test_ip_pool_blocks_and_enum_validation(self):
+        block = {"Moid": "b1", "From": "198.18.0.128", "Size": 64, "Gateway": "198.18.0.1",
+                 "Netmask": "255.255.254.0", "PrimaryDns": "198.18.5.53"}
+        pool = {"Moid": "pool1", "Name": "Inband", "AssignmentOrder": "sequential", "Organization": ORG,
+                "IpV4Blocks": [stub("b1", "ippool.IpV4Block", "ippool/IpV4Blocks")]}
+        importer = self.importer({"ippool/Pools": [pool]}, {"b1": block})
+        item = self.run_import(importer, ORG, "pools", "ip").documents["default"]["pools"]["ip"][0]
+        self.assertEqual(item["name"], "Inband")
+        self.assertNotIn("assignment_order", item)
+        # The gateway equals the schema default, so it is left out; the required "from" is always kept.
+        self.assertEqual(item["ipv4_blocks"], [{"from": "198.18.0.128", "netmask": "255.255.254.0",
+                                                "primary_dns": "198.18.5.53", "size": 64}])
+
+    def test_profile_references_use_names_and_shared_org_prefix(self):
+        profile = {"Moid": "c1", "Name": "chassis-1", "Organization": ORG, "Action": "Deploy",
+                   "AssignedChassis": {"Serial": "FOX1", "Moid": "dev", "ObjectType": "equipment.Chassis",
+                                       "Name": "n"},
+                   "PolicyBucket": [stub("pw", "power.Policy", "power/Policies"),
+                                    stub("th", "thermal.Policy", "thermal/Policies")]}
+        singles = {"pw": {"Moid": "pw", "Name": "X9508", "Organization": {"Moid": "org-1"}},
+                   "th": {"Moid": "th", "Name": "Balanced", "Organization": {"Moid": "org-2"}}}
+        result = self.run_import(self.importer({"chassis/Profiles": [profile]}, singles), ORG, "profiles", "chassis")
+        item = result.documents["default"]["profiles"]["chassis"][0]
+        self.assertEqual(item["power_policy"], "X9508")
+        self.assertEqual(item["thermal_policy"], "shared/Balanced")
+        self.assertEqual(item["targets"], [{"name": "chassis-1", "serial_number": "FOX1"}])
+        self.assertEqual(item["action"], "No-op")  # the API said Deploy; an imported action is never re-run
+
+    def test_vlan_children_become_vlan_entries(self):
+        policy = {"Moid": "v1", "Name": "VLANs", "Organization": ORG, "TargetPlatform": "UCS Domain",
+                  "Tags": [{"Key": "site", "Value": "lab"}]}
+        vlans = [{"Moid": "a", "Name": "MachineNetwork", "VlanId": 100, "AutoAllowOnUplinks": True,
+                  "EthNetworkPolicy": {"Moid": "v1"}, "IsNative": True,
+                  "MulticastPolicy": stub("mc", "fabric.MulticastPolicy", "fabric/MulticastPolicies")}]
+        singles = {"mc": {"Moid": "mc", "Name": "Multicast", "Organization": {"Moid": "org-1"}}}
+        result = self.run_import(self.importer({"fabric/EthNetworkPolicies": [policy], "fabric/Vlans": vlans}, singles),
+                                 ORG, "policies", "vlan")
+        item = result.documents["default"]["policies"]["vlan"][0]
+        entry = item["vlans"][0]
+        self.assertEqual(entry["name"], "MachineNetwork")
+        self.assertEqual(entry["vlan_list"], "100")
+        self.assertEqual(entry["multicast_policy"], "Multicast")  # required, so kept although it equals the default
+        self.assertIs(entry["native_vlan"], True)
+        self.assertIs(entry["name_prefix"], False)
+        self.assertNotIn("tags", item)  # this variant of the schema does not accept tags
+        self.assertEqual(result.warnings, [])
+        self.assertEqual(ii.validate(self.model, ii.render("default", "policies", {"vlan": [item]}, "x")), [])
+
+    def test_vnic_settings_that_are_disabled_are_not_imported(self):
+        policy = {"Moid": "l1", "Name": "LCP", "Organization": ORG, "TargetPlatform": "FIAttached"}
+        vnic = {"Moid": "n1", "Name": "eno5", "Order": 0, "LanConnectivityPolicy": {"Moid": "l1"},
+                "SriovSettings": {"Enabled": False, "VfCount": 64}, "UsnicSettings": {"Count": 0},
+                "FailoverEnabled": True,
+                "Placement": {"SwitchId": "A", "PciLink": 0, "Uplink": 0},
+                "EthQosPolicy": stub("q", "vnic.EthQosPolicy", "vnic/EthQosPolicies")}
+        singles = {"q": {"Moid": "q", "Name": "BestEffort", "Organization": {"Moid": "org-2"}}}
+        result = self.run_import(self.importer({"vnic/LanConnectivityPolicies": [policy], "vnic/EthIfs": [vnic]},
+                                               singles), ORG, "policies", "lan_connectivity")
+        entry = result.documents["default"]["policies"]["lan_connectivity"][0]["vnics"][0]
+        self.assertEqual(entry["names"], ["eno5"])
+        self.assertEqual(entry["ethernet_qos_policy"], "shared/BestEffort")
+        self.assertEqual(entry["placement"]["switch_ids"], ["A"])
+        self.assertNotIn("sriov", entry)
+        self.assertNotIn("usnic", entry)
+
+    def test_port_policy_roles_come_from_the_roles_that_point_at_it(self):
+        policy = {"Moid": "pp", "Name": "XDirectA", "DeviceModel": "UCSX-S9108-100G", "Organization": ORG}
+        channel = {"Moid": "pc", "PcId": 3, "AdminSpeed": "Auto", "PortPolicy": {"Moid": "pp"},
+                   "Ports": [{"PortId": 3}, {"PortId": 4}]}
+        result = self.run_import(self.importer({"fabric/PortPolicies": [policy], "fabric/UplinkPcRoles": [channel]}),
+                                 ORG, "policies", "port")
+        item = result.documents["default"]["policies"]["port"][0]
+        self.assertEqual(item["names"], ["XDirectA"])
+        self.assertEqual(item["port_channel_ethernet_uplinks"],
+                         [{"interfaces": [{"port_id": 3}, {"port_id": 4}], "pc_ids": [3]}])
+        self.assertEqual(result.warnings, [])
+
+    def test_api_values_are_matched_to_schema_enum_values(self):
+        options = ["pxe_boot", "uefi_shell", "san_boot", "local_disk"]
+        self.assertEqual(ii.match_option("boot.Pxe", options), "pxe_boot")
+        self.assertEqual(ii.match_option("boot.UefiShell", options), "uefi_shell")
+        self.assertEqual(ii.match_option("LocalDisk", options), "local_disk")
+        self.assertIsNone(ii.match_option("boot.Usb", options))
+
+    def test_rendered_file_is_yaml_under_the_organization(self):
+        text = ii.render("default", "policies", {"ntp": [{"name": "NTP", "ntp_servers": ["0.pool.ntp.org"]}]}, "intersight.com")
+        data = yaml.safe_load(text)
+        self.assertEqual(data["intersight"]["configure"]["default"]["policies"]["ntp"][0]["name"], "NTP")
+        self.assertEqual(ii.file_name("my org.1", "pools"), "import-my_org_1-pools.ezai.yaml")
+        self.assertEqual(ii.validate(self.model, text), [])
+
+    def test_invalid_attribute_is_reported_by_validation(self):
+        text = ii.render("default", "policies", {"ntp": [{"name": "NTP", "not_in_schema": 1}]}, "intersight.com")
+        self.assertTrue(ii.validate(self.model, text))
+
+
+if __name__ == "__main__":
+    unittest.main()

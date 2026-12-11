@@ -114,6 +114,22 @@ body {font-family:'Public Sans',sans-serif;background:var(--workspace);color:var
 .page-section {margin-top:16px;}
 .page-section > .q-expansion-item__container > .q-item {min-height:48px;font-weight:600;font-size:15px;}
 .stage-readme {max-height:420px;overflow:auto;font-size:13px;}
+.timeline {display:flex;width:100%;align-items:flex-start;margin-bottom:22px;overflow-x:auto;}
+.timeline-step {flex:1 1 0;min-width:96px;display:flex;flex-direction:column;align-items:center;gap:6px;position:relative;
+ background:none;border:0;cursor:pointer;color:var(--muted);font:inherit;padding:0 4px;}
+.timeline-step:before {content:"";position:absolute;top:15px;right:50%;width:100%;height:2px;background:var(--border);}
+.timeline-step:first-child:before {display:none;}
+.timeline-marker {position:relative;z-index:1;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;
+ justify-content:center;background:var(--surface);border:2px solid var(--border);font-size:13px;font-weight:600;}
+.timeline-check {display:none;}
+.timeline-label {font-size:12px;text-align:center;line-height:1.25;}
+.timeline-step:hover .timeline-label {color:var(--ink);}
+.timeline-done:before,.timeline-current:before {background:var(--accent);}
+.timeline-done .timeline-marker {background:var(--accent);border-color:var(--accent);color:#fff;}
+.timeline-done .timeline-check {display:inline-flex;}
+.timeline-done .timeline-number {display:none;}
+.timeline-current .timeline-marker {border-color:var(--accent);color:var(--accent);box-shadow:0 0 0 4px var(--subtle);}
+.timeline-current .timeline-label {color:var(--ink);font-weight:600;}
 .nav-heading {font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;padding:24px 12px 12px;}
 .nav-button {width:100%;min-height:40px;color:var(--ink);border-radius:4px;}
 .nav-button:hover {background:var(--subtle);}
@@ -1293,6 +1309,18 @@ def workspace_page():
         dialog.open()
 
     with ui.element("main").classes("work-area"):
+        timeline_steps = {}
+        with ui.element("nav").classes("timeline").props('aria-label="Deployment progress"'):
+            for index, section in enumerate(pages.SECTIONS, 1):
+                step = ui.element("button").classes("timeline-step").props(
+                    f'type=button aria-label="Step {index}: {section.title}"')
+                step.on("click", lambda key=section.key: show_page(last_page.get(key) or sections[key].pages[0].key))
+                with step:
+                    with ui.element("span").classes("timeline-marker"):
+                        ui.icon("check", size="16px").classes("timeline-check")
+                        ui.label(str(index)).classes("timeline-number")
+                    ui.label(section.title).classes("timeline-label")
+                timeline_steps[section.key] = step
         with ui.row().classes("w-full items-end justify-between gap-3"):
             with ui.column().classes("gap-0"):
                 section_label = ui.label().classes("muted text-sm")
@@ -1310,6 +1338,7 @@ def workspace_page():
                 ui.tab(section.key, label=section.title, icon=section.icon)
         with ui.tab_panels(value=start_page, animated=False).classes("w-full") as panels:
             with ui.tab_panel("inventory"):
+                pages.stage_overview(context, pages.PAGES["inventory"])
                 environment_section(environment)
                 with ui.expansion("Initial inventory", icon="inventory_2", value=True).classes("w-full env-card mb-4"):
                     with ui.column().classes("w-full gap-0 p-4"):
@@ -1449,7 +1478,8 @@ def workspace_page():
             with ui.tab_panel("dhcp"):
                 pages.dhcp_page(context)
             with ui.tab_panel("iso"):
-                with ui.row().classes("toolbar"):
+                pages.stage_overview(context, pages.PAGES["iso"])
+                with ui.row().classes("toolbar mt-3"):
                     with ui.row().classes("items-center"):
                         ui.label("File server").classes("section-title")
                         media_count = ui.label("0").classes("muted")
@@ -1499,6 +1529,10 @@ def workspace_page():
                 page_select.set_value(key)
             page_select.set_visibility(len(options) > 1)
             section_label.set_text(section.title)
+            current = list(sections).index(section.key)
+            for index, step in enumerate(timeline_steps.values()):
+                step.classes(replace="timeline-step" + (" timeline-done" if index < current else "")
+                             + (" timeline-current" if index == current else ""))
             page_title.set_text(spec.full_title)
             panels.set_value(key)
             for name, button in nav_buttons.items():

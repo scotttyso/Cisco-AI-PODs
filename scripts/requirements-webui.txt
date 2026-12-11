@@ -5,3 +5,4 @@ jsonschema>=4.18
 ruamel.yaml>=0.17
 cryptography>=42
 Authlib>=1.3,<2
+intersight-auth
