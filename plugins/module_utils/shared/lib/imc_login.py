@@ -8,6 +8,9 @@ its response; it performs no network access.
 """
 
 from __future__ import annotations
+from __future__ import (absolute_import, division, print_function)
+
+__metaclass__ = type
 
 import base64
 import hashlib

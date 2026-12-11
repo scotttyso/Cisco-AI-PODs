@@ -16,4 +16,4 @@ roles/openshift_gitops/helm/redhat-ods-operator/templates/operators/subscription
 roles/intersight_ucs_provision/library/src/intersight/check_bios_adapter_templates.py pylint:logging-fstring-interpolation
 roles/intersight_ucs_provision/library/src/intersight/check_template_differences.py pylint:logging-fstring-interpolation
 scripts/dns_updater.py pylint:logging-fstring-interpolation
-automation-appliance/openshift/clone-rbac.yaml yamllint:multiple-yaml-documents
+automation-appliance/openshift/clone-rbac.yaml yamllint:unparsable-with-libyaml

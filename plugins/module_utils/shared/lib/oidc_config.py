@@ -4,6 +4,9 @@ Supports configuring OpenID Connect (OIDC) for corporate authentication on CIMC/
 """
 
 from __future__ import annotations
+from __future__ import (absolute_import, division, print_function)
+
+__metaclass__ = type
 
 from .redfish import Redfish, RedfishError
 
