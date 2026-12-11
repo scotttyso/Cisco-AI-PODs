@@ -28,10 +28,12 @@ day2/
 ├── docs/                              # Documentation
 │   ├── everpure_s3_bucket_list_files.md    # List files in S3 bucket
 │   ├── everpure_s3_bucket_copy_file.md     # Upload files to S3 bucket
-│   └── flashblade_nfs_share_setup.md       # NFS share setup guide
+│   ├── flashblade_nfs_share_setup.md       # NFS share setup guide
+│   └── openshift_ldap_sync_update_ca.md    # Update LDAP CA in ldap-sync secret
 ├── scripts/                           # Python automation scripts
 │   ├── everpure_s3_bucket_list_files.py    # List S3 bucket contents
-│   └── everpure_s3_bucket_copy_file.py     # Upload files to S3 bucket
+│   ├── everpure_s3_bucket_copy_file.py     # Upload files to S3 bucket
+│   └── openshift_ldap_sync_update_ca.py    # Update LDAP CA in ldap-sync secret
 └── playbooks/                         # Ansible playbooks
     └── (Day 2 operation playbooks)
 ```
@@ -137,6 +139,20 @@ python scripts/everpure_s3_bucket_copy_file.py file.txt -k dir/file # To subdire
 - ✓ Comprehensive error handling
 
 📖 [Full Documentation →](docs/everpure_s3_bucket_copy_file.md)
+
+### Update LDAP CA Script
+
+**File:** `scripts/openshift_ldap_sync_update_ca.py`
+
+Retrieve the LDAP server certificate chain and replace `ca.crt` in the OpenShift `ldap-sync` secret.
+
+**Quick Usage:**
+```bash
+python scripts/openshift_ldap_sync_update_ca.py -s ldap-server.example.com --dry-run  # Preview
+python scripts/openshift_ldap_sync_update_ca.py -s ldap-server.example.com            # Update secret
+```
+
+📖 [Full Documentation →](docs/openshift_ldap_sync_update_ca.md)
 
 ## Playbooks
 

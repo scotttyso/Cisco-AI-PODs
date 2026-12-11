@@ -17,16 +17,19 @@ This guide provides comprehensive workflows for deploying and configuring OpenSh
 ## How to Run
 
 ### Run the full Cisco AI PODs stack:
+
 ```bash
 python3 scripts/deploy_ai_pod.py
 ```
 
 ### Run only OpenShift roles:
+
 ```bash
 python3 scripts/deploy_ai_pod.py --role openshift
 ```
 
 ### Run a specific OpenShift role (examples):
+
 ```bash
 ansible-playbook playbooks/deploy_openshift_phase1.yaml --tags install
 ansible-playbook playbooks/deploy_openshift_phase2.yaml --tags auth
@@ -39,7 +42,7 @@ ansible-playbook playbooks/deploy_openshift_phase2.yaml --tags certificates
 
 Generate and deploy bare-metal OpenShift cluster manifests via Cisco iServer and the OpenShift Assisted Installer.
 
-**Role:** `roles/openshift_install`  
+**Role:** `roles/openshift_install`
 **Variables:** `host_vars/openshift/*.ezai.yaml*`
 **Tag:** `install`
 
@@ -53,14 +56,14 @@ Generate and deploy bare-metal OpenShift cluster manifests via Cisco iServer and
 ### Quick Start - Example
 
 1. **Edit install variables:**
+
    ```bash
    mkdir host_vars
    cp -r examples/openshift host_vars/
    ```
-
 2. **Modify each *.ezai.yaml file with the Configuration Relavent to the Environment**
-
 3. **At a minimum configure (For OpenShift Install):**
+
    - `openshift.install.bare_metal.cluster_name`
    - `openshift.install.bare_metal.base_dns_domain`
    - `openshift.install.bare_metal.cluster_version`
@@ -68,11 +71,11 @@ Generate and deploy bare-metal OpenShift cluster manifests via Cisco iServer and
    - `openshift.install.bare_metal.fabric_interconnects` (if using servers with `fabric_interconnect`)
    - `openshift.install.bare_metal.iso_web_server` (IP, image URL, upload directory)
    - `openshift.install.bare_metal.servers` (hostnames, roles, interfaces, MACs)
-
 4. **Provide sensitive credentials:**
 
    Put the credentials in the `openshift` section of `vault-ai-pod.yaml`. The
    deployment script uses the default password file under your home directory.
+
    ```bash
    export redfish_password_1='replace-with-secret-1'
    export redfish_password_2='replace-with-secret-2'
@@ -81,13 +84,13 @@ Generate and deploy bare-metal OpenShift cluster manifests via Cisco iServer and
    export ssh_public_key_1='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... your-user@example.com'
    export GITHUB_TOKEN='replace-with-github-token'  # optional
    ```
+5. **Run the playbook:**
 
-4. **Run the playbook:**
    ```bash
    python3 scripts/deploy_ai_pod.py --role openshift
    ```
+6. **Run iServer:**
 
-5. **Run iServer:**
    ```bash
    cd assisted-installer
    ./iserver create ocp cluster bm --dir ./ --mode check
@@ -152,8 +155,8 @@ Prepare install (phase 1) writes `"network_type": "Cilium"` and `"cilium": {"ver
 
 Configure OpenShift OAuth to authenticate against Active Directory via LDAP/LDAPS, with automatic group synchronization.
 
-**Role:** `roles/openshift_auth`  
-**Variables:** `host_vars/openshift/ldap.ezai.yaml`  
+**Role:** `roles/openshift_auth`
+**Variables:** `host_vars/openshift/ldap.ezai.yaml`
 **Tag:** `auth`
 
 ### Prerequisites
@@ -167,22 +170,24 @@ Configure OpenShift OAuth to authenticate against Active Directory via LDAP/LDAP
 ### Quick Start
 
 1. **Get LDAP server certificate (LDAPS only):**
+
    ```bash
    openssl s_client -showcerts -connect ldap-server.example.com:636 </dev/null 2>/dev/null \
      | awk '/BEGIN CERTIFICATE/,/END CERTIFICATE/' > ca.crt
    ```
-
 2. **Copy and edit LDAP variables in Visual Studio Code:**
+
    ```bash
    cp -r examples/openshift host_vars/
    code host_vars/openshift/ldap.ezai.yaml
    ```
 
    Before editing, follow [Prepare the Environment](guide_prepare_the_environment.md) and ensure the Red Hat YAML extension is installed and schema validation is enabled:
+
    - [Install Visual Studio Code Extensions](guide_prepare_the_environment.md#install-visual-studio-code-extensions)
    - [YAML Schema for auto-completion, Help, and Error Validation](guide_prepare_the_environment.md#yaml-schema-for-auto-completion-help-and-error-validation)
-
 3. **Export credentials:**
+
    ```bash
    export ldap_bind_password="<bind_password>"
    export openshift_api_url="https://api.<cluster>.<domain>:6443"
@@ -190,9 +195,10 @@ Configure OpenShift OAuth to authenticate against Active Directory via LDAP/LDAP
    ```
 
    Get token from OpenShift web console:
-   - Click username (top-right) → **Copy login command** → **Display Token**
 
+   - Click username (top-right) → **Copy login command** → **Display Token**
 4. **Run the playbook:**
+
    ```bash
    ansible-playbook playbooks/deploy_openshift_phase2.yaml --tags auth
    ```
@@ -205,7 +211,7 @@ For detailed instructions, see [roles/openshift_auth/README.md](../roles/openshi
 
 Manage custom CA bundle, ingress wildcard certificate, and API server certificate.
 
-**Role:** `roles/openshift_certificates`  
+**Role:** `roles/openshift_certificates`
 **Tag:** `certificates`
 
 ### Prerequisites
@@ -218,17 +224,18 @@ Manage custom CA bundle, ingress wildcard certificate, and API server certificat
 ### Quick Start
 
 1. **Export credentials:**
+
    ```bash
    export openshift_api_url="https://api.<cluster>.<domain>:6443"
    export openshift_token_id="<token>"
    ```
-
 2. **Run the playbook:**
+
    ```bash
    ansible-playbook playbooks/deploy_openshift_phase2.yaml --tags certificates
    ```
-
 3. **Validate:**
+
    ```bash
    oc get configmap user-ca-bundle -n openshift-config -o yaml
    oc get secret ingress-tls-secret -n openshift-ingress
@@ -243,31 +250,33 @@ For detailed instructions, see [roles/openshift_certificates/README.md](../roles
 
 Generate content for GitOps repositories (Helm charts and OLM catalogs for cluster operators).
 
-**Role:** `roles/openshift_gitops`  
-**Variables:** `host_vars/openshift/operators.ezai.yaml`  
+**Role:** `roles/openshift_gitops`
+**Variables:** `host_vars/openshift/operators.ezai.yaml`
 **Tag:** `gitops`
 
 ### Quick Start
 
 1. **Edit operators variables in Visual Studio Code:**
+
    ```bash
    code host_vars/openshift/operators.ezai.yaml
    ```
 
    Before editing, follow [Prepare the Environment](guide_prepare_the_environment.md) and ensure the Red Hat YAML extension is installed and schema validation is enabled:
+
    - [Install Visual Studio Code Extensions](guide_prepare_the_environment.md#install-visual-studio-code-extensions)
    - [YAML Schema for auto-completion, Help, and Error Validation](guide_prepare_the_environment.md#yaml-schema-for-auto-completion-help-and-error-validation)
-
 2. **Define at minimum:**
+
    - `openshift.destination_directory`
    - `openshift.operators.openshift_gitops.gitops_repo_url`
-
 3. **Run the playbook:**
+
    ```bash
    ansible-playbook playbooks/deploy_openshift_phase2.yaml --tags gitops
    ```
-
 4. **Commit to GitOps repository:**
+
    ```bash
    cd <destination>
    git add . && git commit -m "Generated OpenShift operators" && git push
@@ -283,23 +292,24 @@ For detailed instructions, see [roles/openshift_gitops/README.md](../roles/opens
 
 Install the OpenShift GitOps Operator (Argo CD) on the cluster.
 
-**Role:** `roles/openshift_argo_cd`  
+**Role:** `roles/openshift_argo_cd`
 **Tag:** `argocd`
 
 ### Quick Start
 
 1. **Export credentials:**
+
    ```bash
    export openshift_api_url="https://api.<cluster>.<domain>:6443"
    export openshift_token_id="<token>"
    ```
-
 2. **Run the playbook:**
+
    ```bash
    ansible-playbook playbooks/deploy_openshift_phase2.yaml --tags argocd
    ```
-
 3. **Verify:**
+
    ```bash
    oc get csv -n openshift-gitops-operator
    ```
@@ -312,23 +322,24 @@ For detailed instructions, see [roles/openshift_argo_cd/README.md](../roles/open
 
 Deploy an internal Git repository (Gitea) for onboarding repositories.
 
-**Role:** `roles/openshift_gitea`  
+**Role:** `roles/openshift_gitea`
 **Tag:** `gitea`
 
 ### Quick Start
 
 1. **Export credentials:**
+
    ```bash
    export openshift_api_url="https://api.<cluster>.<domain>:6443"
    export openshift_token_id="<token>"
    ```
-
 2. **Run the playbook:**
+
    ```bash
    ansible-playbook playbooks/deploy_openshift_phase2.yaml --tags gitea
    ```
-
 3. **Verify:**
+
    ```bash
    oc get gitea -n gitea-operator
    oc get route -n gitea-operator
@@ -376,13 +387,13 @@ iServer also writes its own logs under `/tmp/iserver/<id>/`, and those still con
 
 Nothing removes the install leftovers automatically, and several of them are sensitive:
 
-| Where | What it holds |
-| --- | --- |
-| `assisted-installer/` | `server.json` has the Fabric Interconnect and BMC passwords **in clear text**; also `cluster.json`, `ssh.pub` and the manifests |
-| `/tmp/iserver/<run>/` | iServer's debug logs per command: the Red Hat pull secret and token, and for the install run the kubeadmin password and kubeconfig |
-| `/tmp/<uuid>.iso`, `.kubeconfig`, `/tmp/<uuid>` | scratch files iServer may leave behind (the last is a private key) |
-| the web directory (`/var/www/html/os-images`) | the OpenShift discovery ISO (`<uuid>.iso`) embeds install credentials, and iServer's test files; the directory is served **without login** |
-| `~/.itool/` | the Red Hat token, pull secret, Isovalent registry token and each cluster's kubeconfig: needed for day 2, so keep it but private |
+| Where                                                 | What it holds                                                                                                                                      |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `assisted-installer/`                               | `server.json` has the Fabric Interconnect and BMC passwords **in clear text**; also `cluster.json`, `ssh.pub` and the manifests        |
+| `/tmp/iserver/<run>/`                               | iServer's debug logs per command: the Red Hat pull secret and token, and for the install run the kubeadmin password and kubeconfig                 |
+| `/tmp/<uuid>.iso`, `.kubeconfig`, `/tmp/<uuid>` | scratch files iServer may leave behind (the last is a private key)                                                                                 |
+| the web directory (`/var/www/html/os-images`)       | the OpenShift discovery ISO (`<uuid>.iso`) embeds install credentials, and iServer's test files; the directory is served **without login** |
+| `~/.itool/`                                         | the Red Hat token, pull secret, Isovalent registry token and each cluster's kubeconfig: needed for day 2, so keep it but private                   |
 
 On **Cluster Deployment**, **Preview clean-up** lists what would go and **Clean up install files** (`scripts/cleanup_install_artifacts.py --yes`) removes it and makes `~/.itool` owner-only. Run it after the install has finished and you have what you need from the logs. Prepare install writes the deleted files again, and the cluster access details stay in the vault. Further hygiene we recommend:
 
