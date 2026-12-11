@@ -1,26 +1,28 @@
 # Lets the VM's namespace clone the golden image PVC from aipod-images.
 # Apply as a cluster admin (or an admin of aipod-images). The subject is the
 # service account named in the "not authorized to create DataVolume" error.
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: aipod-datavolume-cloner
-  namespace: aipod-images
-rules:
-  - apiGroups: ["cdi.kubevirt.io"]
-    resources: ["datavolumes/source"]
-    verbs: ["create"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: aipod-datavolume-cloner
-  namespace: aipod-images
-subjects:
-  - kind: ServiceAccount
-    name: default
-    namespace: aipod-automation
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: aipod-datavolume-cloner
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: aipod-datavolume-cloner
+      namespace: aipod-images
+    rules:
+      - apiGroups: ["cdi.kubevirt.io"]
+        resources: ["datavolumes/source"]
+        verbs: ["create"]
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: aipod-datavolume-cloner
+      namespace: aipod-images
+    subjects:
+      - kind: ServiceAccount
+        name: default
+        namespace: aipod-automation
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: aipod-datavolume-cloner
