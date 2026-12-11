@@ -627,7 +627,8 @@ class Importer:
         return None if api == "Count" and result == 0 else result  # a zero count means none are configured
 
     def extract_reference(self, api: str, kind: str, obj: dict, org_moid: str, prop: dict):
-        _, key, _object_type, attribute = (api.split(":", 3) + [""] * 4)[:4]
+        parts = api.split(":", 3) + [""] * 4
+        key, attribute = parts[1], parts[3]
         container = obj.get(key)
         if container in (None, {}, []) or attribute == "<value>":
             return None

@@ -52,58 +52,6 @@ def import_form(handle) -> None:
                            "types": {category: list(select.value or []) for category, select in selectors.items()},
                            "contains": (contains.value or "").strip(), "destination": destination.value})
 
-    # ------------------------------------------------------------------ account
-    with card("Intersight account", "Configuration is read from this account with the API key below; nothing is changed "
-                                    "in Intersight.", icon="cloud"):
-        url = ui.input("Intersight URL", value=state.get("api_uri") or registration_state(context).get(
-            "api_uri", "https://intersight.com")).props("outlined dense").classes("w-full")
-        CredentialsPanel(context, lambda: [INTERSIGHT_KEY_ID, INTERSIGHT_SECRET_KEY], title="API key", embedded=True,
-                         on_change=handle.refresh_credentials)
-        with ui.row().classes("items-center gap-3"):
-            connect_button = ui.button("Connect and load organizations", icon="power", on_click=lambda: connect())
-            connected = ui.label().classes("muted text-sm")
-
-    # ------------------------------------------------------------------ selection
-    with card("Choose what to import", "Select the organizations and the kinds of configuration to look for.",
-              icon="filter_alt"):
-        organizations = ui.select([], value=[], label="Organizations", multiple=True, with_input=True).props(
-            "outlined dense use-chips").classes("w-full")
-        for category, title in ii.CATEGORIES.items():
-            options = {item.key: item.label for item in catalog if item.category == category}
-            if not options:
-                continue
-            saved = [key for key in (state.get("types") or {}).get(category, []) if key in options]
-            with ui.row().classes("w-full items-center gap-2 no-wrap"):
-                selectors[category] = ui.select(options, value=saved, label=title, multiple=True, with_input=True).props(
-                    "outlined dense use-chips").classes("grow")
-                ui.button("All", on_click=lambda select=selectors[category], options=options: select.set_value(
-                    list(options))).props("flat dense")
-                ui.button("None", on_click=lambda select=selectors[category]: select.set_value([])).props("flat dense")
-        contains = ui.input("Name contains (optional)", value=state.get("contains", "")).props(
-            "outlined dense clearable").classes("w-full")
-        with ui.row().classes("items-center gap-3"):
-            find_button = ui.button("Find configuration", icon="search", on_click=lambda: find())
-            found = ui.label().classes("muted text-sm")
-
-    # ------------------------------------------------------------------ results
-    with card("Import", "Everything found is selected. Uncheck what you do not want, then import. Values equal to the "
-                        "schema default and attributes the schema does not define are left out.", icon="download"):
-        table = ui.table(columns=COLUMNS, rows=[], row_key="moid", selection="multiple", pagination=15).classes("w-full")
-        table.visible = False
-        with ui.row().classes("w-full items-center gap-3"):
-            destination = ui.select(DESTINATIONS, value=state.get("destination") if state.get(
-                "destination") in DESTINATIONS else next(iter(DESTINATIONS)), label="Save files to").props(
-                "outlined dense").classes("min-w-64")
-            import_button = ui.button("Import selected", icon="file_download", on_click=lambda: import_selected())
-            import_button.disable()
-        ui.label("One file per organization and category (import-<organization>-<category>.ezai.yaml) is written to the "
-                 "page's uploads folder and deployed with that page's files. Importing again replaces the same files."
-                 ).classes("muted text-xs")
-        results = ui.column().classes("w-full gap-2")
-
-    for control in (url, organizations, contains, destination, *selectors.values()):
-        control.on_value_change(persist)
-
     # ------------------------------------------------------------------ actions
     def message(text: str, kind: str = "negative") -> None:
         ui.notify(text, type=kind, multi_line=True)
@@ -213,3 +161,55 @@ def import_form(handle) -> None:
         if written:
             ui.notify(f"Wrote {len(written)} file(s) to {destination.value}. Reload to see them on "
                       f"{DESTINATIONS[destination.value]}.", type="positive", multi_line=True)
+
+    # ------------------------------------------------------------------ account
+    with card("Intersight account", "Configuration is read from this account with the API key below; nothing is changed "
+                                    "in Intersight.", icon="cloud"):
+        url = ui.input("Intersight URL", value=state.get("api_uri") or registration_state(context).get(
+            "api_uri", "https://intersight.com")).props("outlined dense").classes("w-full")
+        CredentialsPanel(context, lambda: [INTERSIGHT_KEY_ID, INTERSIGHT_SECRET_KEY], title="API key", embedded=True,
+                         on_change=handle.refresh_credentials)
+        with ui.row().classes("items-center gap-3"):
+            connect_button = ui.button("Connect and load organizations", icon="power", on_click=connect)
+            connected = ui.label().classes("muted text-sm")
+
+    # ------------------------------------------------------------------ selection
+    with card("Choose what to import", "Select the organizations and the kinds of configuration to look for.",
+              icon="filter_alt"):
+        organizations = ui.select([], value=[], label="Organizations", multiple=True, with_input=True).props(
+            "outlined dense use-chips").classes("w-full")
+        for category, title in ii.CATEGORIES.items():
+            options = {item.key: item.label for item in catalog if item.category == category}
+            if not options:
+                continue
+            saved = [key for key in (state.get("types") or {}).get(category, []) if key in options]
+            with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                selectors[category] = ui.select(options, value=saved, label=title, multiple=True, with_input=True).props(
+                    "outlined dense use-chips").classes("grow")
+                ui.button("All", on_click=lambda select=selectors[category], options=options: select.set_value(
+                    list(options))).props("flat dense")
+                ui.button("None", on_click=lambda select=selectors[category]: select.set_value([])).props("flat dense")
+        contains = ui.input("Name contains (optional)", value=state.get("contains", "")).props(
+            "outlined dense clearable").classes("w-full")
+        with ui.row().classes("items-center gap-3"):
+            find_button = ui.button("Find configuration", icon="search", on_click=find)
+            found = ui.label().classes("muted text-sm")
+
+    # ------------------------------------------------------------------ results
+    with card("Import", "Everything found is selected. Uncheck what you do not want, then import. Values equal to the "
+                        "schema default and attributes the schema does not define are left out.", icon="download"):
+        table = ui.table(columns=COLUMNS, rows=[], row_key="moid", selection="multiple", pagination=15).classes("w-full")
+        table.visible = False
+        with ui.row().classes("w-full items-center gap-3"):
+            destination = ui.select(DESTINATIONS, value=state.get("destination") if state.get(
+                "destination") in DESTINATIONS else next(iter(DESTINATIONS)), label="Save files to").props(
+                "outlined dense").classes("min-w-64")
+            import_button = ui.button("Import selected", icon="file_download", on_click=import_selected)
+            import_button.disable()
+        ui.label("One file per organization and category (import-<organization>-<category>.ezai.yaml) is written to the "
+                 "page's uploads folder and deployed with that page's files. Importing again replaces the same files."
+                 ).classes("muted text-xs")
+        results = ui.column().classes("w-full gap-2")
+
+    for control in (url, organizations, contains, destination, *selectors.values()):
+        control.on_value_change(persist)
