@@ -5,11 +5,14 @@ Supports configuring OpenID Connect (OIDC) for corporate authentication on CIMC/
 
 from __future__ import annotations
 
-from typing import Optional
-
-import requests
-
 from .redfish import Redfish, RedfishError
+
+try:
+    import requests
+except ImportError:  # imported by the plugin loader, which runs without the Python requirements
+    requests = None
+
+REQUEST_ERRORS = (requests.RequestException,) if requests else ()
 
 
 class OIDCConfigError(RuntimeError):
@@ -62,7 +65,7 @@ def configure_oidc(client: Redfish, oidc_config: dict) -> dict:
                 f"Failed to configure OIDC: HTTP {response.status_code} {response.text[:300]}"
             )
         return response.json() if response.text else {}
-    except requests.RequestException as e:
+    except REQUEST_ERRORS as e:
         raise OIDCConfigError(f"Failed to configure OIDC: {e}")
 
 
@@ -105,7 +108,7 @@ def enable_oidc(client: Redfish) -> dict:
                 f"Failed to enable OIDC: HTTP {response.status_code} {response.text[:300]}"
             )
         return response.json() if response.text else {}
-    except requests.RequestException as e:
+    except REQUEST_ERRORS as e:
         raise OIDCConfigError(f"Failed to enable OIDC: {e}")
 
 
@@ -129,7 +132,7 @@ def disable_oidc(client: Redfish) -> dict:
                 f"Failed to disable OIDC: HTTP {response.status_code} {response.text[:300]}"
             )
         return response.json() if response.text else {}
-    except requests.RequestException as e:
+    except REQUEST_ERRORS as e:
         raise OIDCConfigError(f"Failed to disable OIDC: {e}")
 
 
@@ -167,5 +170,5 @@ def configure_role_mapping(client: Redfish, role_mappings: dict[str, str]) -> di
                 f"Failed to configure role mappings: HTTP {response.status_code} {response.text[:300]}"
             )
         return response.json() if response.text else {}
-    except requests.RequestException as e:
+    except REQUEST_ERRORS as e:
         raise OIDCConfigError(f"Failed to configure role mappings: {e}")

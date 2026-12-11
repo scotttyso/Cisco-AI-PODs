@@ -137,6 +137,7 @@ oidc_config:
 
 from ansible.module_utils.basic import AnsibleModule
 
+IMPORT_ERROR = ""
 try:
     import sys
     from pathlib import Path
@@ -144,7 +145,7 @@ try:
 
     from module_utils.shared.lib.redfish import Redfish, RedfishError
     from module_utils.shared.lib.user_management import (
-        create_user, update_user, delete_user, list_users, get_user,
+        create_user, update_user, delete_user, get_user,
         UserManagementError
     )
     from module_utils.shared.lib.oidc_config import (
@@ -213,7 +214,7 @@ def main():
                     # Update existing user
                     try:
                         update_user(client, path, password=user_password,
-                                  enabled=enabled, role=role)
+                                    enabled=enabled, role=role)
                         result["user"] = {"username": user, "role": role, "enabled": enabled}
                         result["changed"] = True
                     except UserManagementError as e:
@@ -230,7 +231,7 @@ def main():
             elif state == "absent":
                 existing = get_user(client, user)
                 if existing:
-                    path, _ = existing
+                    path = existing[0]
                     try:
                         delete_user(client, path)
                         result["user"] = {"username": user, "deleted": True}

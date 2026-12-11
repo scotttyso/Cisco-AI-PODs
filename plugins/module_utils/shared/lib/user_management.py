@@ -5,12 +5,16 @@ Supports creating, updating, and managing local user accounts on CIMC/BMC interf
 
 from __future__ import annotations
 
-import re
 from typing import Optional
 
-import requests
-
 from .redfish import Redfish, RedfishError
+
+try:
+    import requests
+except ImportError:  # imported by the plugin loader, which runs without the Python requirements
+    requests = None
+
+REQUEST_ERRORS = (requests.RequestException,) if requests else ()
 
 
 class UserManagementError(RuntimeError):
@@ -51,7 +55,7 @@ def create_user(client: Redfish, username: str, password: str, role: str = "Admi
                 f"Failed to create user {username}: HTTP {response.status_code} {response.text[:300]}"
             )
         return response.json() if response.text else {}
-    except requests.RequestException as e:
+    except REQUEST_ERRORS as e:
         raise UserManagementError(f"Failed to create user {username}: {e}")
 
 
@@ -90,7 +94,7 @@ def update_user(client: Redfish, user_path: str, password: Optional[str] = None,
                 f"Failed to update user: HTTP {response.status_code} {response.text[:300]}"
             )
         return response.json() if response.text else {}
-    except requests.RequestException as e:
+    except REQUEST_ERRORS as e:
         raise UserManagementError(f"Failed to update user: {e}")
 
 
@@ -113,7 +117,7 @@ def delete_user(client: Redfish, user_path: str) -> None:
             raise UserManagementError(
                 f"Failed to delete user: HTTP {response.status_code} {response.text[:300]}"
             )
-    except requests.RequestException as e:
+    except REQUEST_ERRORS as e:
         raise UserManagementError(f"Failed to delete user: {e}")
 
 

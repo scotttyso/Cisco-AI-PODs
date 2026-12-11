@@ -38,7 +38,7 @@ from release_updates import (  # noqa: E402
     updater_available,
 )
 from aipod_webui import appliance_proxy, pages, seeds  # noqa: E402
-from aipod_webui.accounts import AccountStore, password_hash  # noqa: E402,F401
+from aipod_webui.accounts import AccountStore  # noqa: E402
 from aipod_webui.dhcp_model import DEFAULT_BOOTSTRAP_NETWORK, host_interfaces  # noqa: E402
 from aipod_webui.environments import (  # noqa: E402
     GIT_TOKEN, REPO_PASSWORD, EnvironmentManager, EnvironmentProblem, GitSettings, check_name, describe, read_active, repository_visibility,

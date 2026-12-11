@@ -57,13 +57,13 @@ class FactoryPasswordScriptTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_password_change_required_servers_are_patched_through_account_one(self):
-        with patch.object(FakeRedfish, "get", lambda self, path: (_ for _ in ()).throw(
+        with patch.object(FakeRedfish, "get", lambda self, path: (item for item in ()).throw(
                 script.RedfishError(f"GET {path}: HTTP 403")) if not FakeRedfish.patched else {}):
             self.assertEqual(script.change("dcwitrmhpc062", UCS, True), "ok: password changed")
         self.assertEqual(FakeRedfish.patched, [("/redfish/v1/AccountService/Accounts/1", {"Password": NEW_PASSWORD})])
 
     def test_other_http_errors_are_not_treated_as_password_change_required(self):
-        with patch.object(FakeRedfish, "get", lambda self, path: (_ for _ in ()).throw(
+        with patch.object(FakeRedfish, "get", lambda self, path: (item for item in ()).throw(
                 script.RedfishError(f"GET {path}: HTTP 401"))):
             with self.assertRaises(script.RedfishError):
                 script.change("dcwitrmhpc062", UCS, True)

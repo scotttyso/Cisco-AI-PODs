@@ -15,8 +15,11 @@ import os
 import re
 from urllib.parse import quote_plus
 
-from cryptography.hazmat.primitives import padding
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+try:
+    from cryptography.hazmat.primitives import padding
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+except ImportError:  # imported by the filter plugin loader, which runs without the Python requirements
+    padding = Cipher = algorithms = modes = None
 
 HASH_SEED = 0x9DC5
 MAX_USERNAME_BYTES = 16
@@ -64,6 +67,8 @@ def encrypt_password(username: str, password: str, salt: bytes | None = None) ->
     salt = os.urandom(8) if salt is None else salt
     if len(salt) != 8:
         raise IMCLoginError("The salt must be 8 bytes")
+    if Cipher is None:
+        raise IMCLoginError("Encrypting the CIMC login password requires the Python cryptography package")
     key, iv = _key_and_iv(passphrase(username), salt)
     padder = padding.PKCS7(128).padder()
     plain = padder.update(password.encode("latin-1", errors="strict")) + padder.finalize()

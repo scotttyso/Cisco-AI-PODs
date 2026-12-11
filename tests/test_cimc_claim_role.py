@@ -343,7 +343,7 @@ class CimcClaimRoleTests(unittest.TestCase):
                        "ANSIBLE_INVENTORY_UNPARSED_WARNING": "False"}
         environment.update(extra_environment or {})
         return subprocess.run(["ansible-playbook", "-i", "localhost,", "-c", "local", str(playbook)],
-                              capture_output=True, text=True, env=environment, cwd=self.base)
+                              capture_output=True, text=True, env=environment, cwd=self.base, check=False)
 
     def test_logs_in_reads_the_connector_with_the_session_cookie_and_logs_out(self):
         result = self.run_play()
@@ -407,7 +407,6 @@ class CimcClaimRoleTests(unittest.TestCase):
         self.assertEqual([item[0] for item in FakeCIMC.log][0::len(FakeCIMC.log) - 1], ["login", "logout"])
         self.assertEqual(json.loads((self.base / "state.json").read_text())["device_id"], "FCH1234ABCD")
 
-
     def run_role(self, extra=(), aipod=None, variables=None):
         (self.base / "intersight.log").unlink(missing_ok=True)
         marker = self.base / "claimed"
@@ -442,7 +441,7 @@ all:
         return subprocess.run(["ansible-playbook", "-i", str(inventory), str(playbook),
                                "-e", "cimc_connector_poll_delay_seconds=0",
                                "-e", "cimc_connector_connect_delay_seconds=0", *extra],
-                              capture_output=True, text=True, env=environment, cwd=self.base)
+                              capture_output=True, text=True, env=environment, cwd=self.base, check=False)
 
     def intersight_calls(self):
         return [json.loads(line) for line in (self.base / "intersight.log").read_text().splitlines()]
@@ -557,7 +556,7 @@ all:
         self.assertEqual(result.returncode, 0, result.stdout[-4000:])
         patches = [item for item in FakeCIMC.log if item[0] == "redfish-patch"]
         self.assertEqual([item[1] for item in patches], ["/redfish/v1/Managers/CIMC/NetworkProtocol",
-                                                          "/redfish/v1/Managers/CIMC/EthernetInterfaces/eth0"])
+                                                         "/redfish/v1/Managers/CIMC/EthernetInterfaces/eth0"])
         self.assertLess(FakeCIMC.log.index(patches[-1]), FakeCIMC.log.index(("login", True)))
         self.assertIn("/asset/DeviceClaims", [call["path"] for call in self.intersight_calls()])
 

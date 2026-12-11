@@ -32,4 +32,3 @@ security_fixes:
 known_issues:
   - OIDC configuration endpoints may vary by CIMC firmware version; verify compatibility with your environment
   - Appliance proxy file ownership (root-only) required for security; non-root modifications rejected
-
