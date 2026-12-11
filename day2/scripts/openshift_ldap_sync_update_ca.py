@@ -1,8 +1,13 @@
 """
-Update the LDAP CA certificate used by the OpenShift ldap-sync secret.
+Update the LDAP CA certificate used by OpenShift LDAP authentication.
 
-Retrieves the certificate chain presented by the LDAP server over LDAPS and
-replaces the ``ca.crt`` key in the ldap-sync secret.
+Retrieves the certificate chain presented by the LDAP server over LDAPS (or
+reads it from a file) and replaces ``ca.crt`` in both places the
+openshift_auth role writes it:
+
+  * ConfigMap ``ldap-ca-cert`` in ``openshift-config`` - trusted by the OAuth
+    server for user logins
+  * Secret ``ldap-sync`` in ``ldap-sync`` - trusted by the group sync job
 
 Requires the ``openssl`` and ``oc`` CLIs, and an authenticated ``oc`` session
 (or KUBECONFIG) with permission to patch secrets in the target namespace.
@@ -12,6 +17,8 @@ Environment Variables (optional, overridden by arguments):
     LDAP_PORT: LDAPS port (default 636)
     LDAP_SYNC_NAMESPACE: OpenShift namespace (default ldap-sync)
     LDAP_SYNC_SECRET: Secret name (default ldap-sync)
+    LDAP_OAUTH_CONFIGMAP: OAuth CA ConfigMap name (default ldap-ca-cert)
+    LDAP_OAUTH_NAMESPACE: OAuth CA ConfigMap namespace (default openshift-config)
 """
 
 import argparse
@@ -80,36 +87,36 @@ def oc(args: list) -> subprocess.CompletedProcess:
     return run(['oc'] + args)
 
 
-def update_secret(namespace: str, secret: str, pem: str) -> None:
-    """Replace ca.crt in the secret and verify the change."""
-    encoded = base64.b64encode(pem.encode()).decode()
+def update_resource(kind: str, namespace: str, name: str, pem: str) -> None:
+    """Replace ca.crt in a secret (base64 data) or configmap (plain data) and verify it."""
+    expected = base64.b64encode(pem.encode()).decode() if kind == 'secret' else pem
 
-    result = oc(['get', 'secret', secret, '-n', namespace, '-o', 'name'])
+    result = oc(['get', kind, name, '-n', namespace, '-o', 'name'])
     if result.returncode != 0:
         logger.error(
-            "Secret '%s' not found in namespace '%s' (check 'oc whoami'): %s",
-            secret, namespace, result.stderr.strip()
+            "%s '%s' not found in namespace '%s' (check 'oc whoami'): %s",
+            kind, name, namespace, result.stderr.strip()
         )
         sys.exit(1)
 
-    patch = json.dumps({'data': {'ca.crt': encoded}})
-    result = oc(['patch', 'secret', secret, '-n', namespace, '-p', patch])
+    patch = json.dumps({'data': {'ca.crt': expected}})
+    result = oc(['patch', kind, name, '-n', namespace, '-p', patch])
     if result.returncode != 0:
-        logger.error("Failed to patch secret: %s", result.stderr.strip())
+        logger.error("Failed to patch %s %s/%s: %s", kind, namespace, name, result.stderr.strip())
         sys.exit(1)
     logger.info(result.stdout.strip())
 
-    result = oc(['get', 'secret', secret, '-n', namespace, '-o', r'jsonpath={.data.ca\.crt}'])
-    if result.returncode != 0 or result.stdout.strip() != encoded:
-        logger.error("ca.crt in secret %s/%s does not match the retrieved certificate", namespace, secret)
+    result = oc(['get', kind, name, '-n', namespace, '-o', r'jsonpath={.data.ca\.crt}'])
+    if result.returncode != 0 or result.stdout.strip() != expected.strip():
+        logger.error("ca.crt in %s %s/%s does not match the new certificate", kind, namespace, name)
         sys.exit(1)
-    logger.info("Verified: ca.crt in secret %s/%s updated", namespace, secret)
+    logger.info("Verified: ca.crt in %s %s/%s updated", kind, namespace, name)
 
 
 def main() -> None:
     """Main entry point."""
     parser = argparse.ArgumentParser(
-        description='Update ca.crt in the OpenShift ldap-sync secret from the LDAP server certificate',
+        description='Update the LDAP CA (OAuth ConfigMap and ldap-sync secret) from the LDAP server certificate',
         formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument(
@@ -131,12 +138,26 @@ def main() -> None:
     parser.add_argument(
         '-S', '--secret',
         default=os.environ.get('LDAP_SYNC_SECRET', 'ldap-sync'),
-        help='Secret name (default: ldap-sync)'
+        help='ldap-sync secret name (default: ldap-sync)'
+    )
+    parser.add_argument(
+        '--oauth-namespace',
+        default=os.environ.get('LDAP_OAUTH_NAMESPACE', 'openshift-config'),
+        help='Namespace of the OAuth CA ConfigMap (default: openshift-config)'
+    )
+    parser.add_argument(
+        '--oauth-configmap',
+        default=os.environ.get('LDAP_OAUTH_CONFIGMAP', 'ldap-ca-cert'),
+        help='OAuth CA ConfigMap name (default: ldap-ca-cert)'
+    )
+    parser.add_argument(
+        '-f', '--ca-file',
+        help='Use this PEM file (e.g. the issuing CA chain) instead of retrieving certificates from the server'
     )
     parser.add_argument(
         '--dry-run',
         action='store_true',
-        help='Retrieve and display the certificates without patching the secret'
+        help='Retrieve and display the certificates without modifying the cluster'
     )
     parser.add_argument(
         '-d', '--debug',
@@ -148,17 +169,30 @@ def main() -> None:
     if args.debug:
         logger.setLevel(logging.DEBUG)
 
-    if not args.server:
-        parser.error("LDAP server is required (-s/--server or LDAP_SERVER)")
+    if args.ca_file:
+        try:
+            with open(args.ca_file, encoding='utf-8') as handle:
+                certs = CERT_PATTERN.findall(handle.read())
+        except OSError as e:
+            logger.error("Cannot read %s: %s", args.ca_file, e)
+            sys.exit(1)
+        if not certs:
+            logger.error("No PEM certificates found in %s", args.ca_file)
+            sys.exit(1)
+        pem = '\n'.join(certs) + '\n'
+    elif args.server:
+        pem = get_ldap_certificates(args.server, args.port)
+    else:
+        parser.error("LDAP server (-s/--server or LDAP_SERVER) or --ca-file is required")
 
-    pem = get_ldap_certificates(args.server, args.port)
     describe_certificates(pem)
 
     if args.dry_run:
-        logger.info("Dry run: secret %s/%s not modified", args.namespace, args.secret)
+        logger.info("Dry run: cluster not modified")
         return
 
-    update_secret(args.namespace, args.secret, pem)
+    update_resource('configmap', args.oauth_namespace, args.oauth_configmap, pem)
+    update_resource('secret', args.namespace, args.secret, pem)
 
 
 if __name__ == '__main__':
