@@ -6,6 +6,9 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+- The collection certification checks (`ansible-test sanity` on ansible-core 2.16 and 2.20) pass again: the CIMC login, user-management, and OIDC helper modules import `cryptography` and `requests` optionally so `ansible-doc` can load the plugins, the Python 2 boilerplate ansible-core 2.16 requires was added, lint findings were fixed, and `automation-appliance/openshift/clone-rbac.yaml` is now a single `List` document (apply it with `oc apply -f` as before).
+
 ## [0.1.67] - 2026-12-11
 
 ### Added
