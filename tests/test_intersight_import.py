@@ -179,6 +179,15 @@ class ImportTest(unittest.TestCase):
         text = ii.render({"default": {"policies": {"ntp": [{"name": "NTP", "not_in_schema": 1}]}}}, None, "intersight.com")
         self.assertTrue(ii.validate(self.model, text))
 
+    def test_dns_servers_are_listed_preferred_first_and_unset_ones_left_out(self):
+        policy = {"Moid": "n1", "Name": "DNS", "Organization": ORG, "PreferredIpv4dnsServer": "10.0.0.1",
+                  "AlternateIpv4dnsServer": "10.0.0.2", "PreferredIpv6dnsServer": "::", "AlternateIpv6dnsServer": "::"}
+        result = self.run_import(self.importer({"networkconfig/Policies": [policy]}), ORG, "policies",
+                                 "network_connectivity")
+        item = result.documents["default"]["policies"]["network_connectivity"][0]
+        self.assertEqual(item["dns_servers_v4"], ["10.0.0.1", "10.0.0.2"])
+        self.assertNotIn("dns_servers_v6", item)
+
     def test_tags_are_left_out_unless_requested(self):
         policy = {"Moid": "p1", "Name": "NTP", "NtpServers": ["0.pool.ntp.org"], "Organization": ORG,
                   "Tags": [{"Key": "Module", "Value": "easy-imm"}]}

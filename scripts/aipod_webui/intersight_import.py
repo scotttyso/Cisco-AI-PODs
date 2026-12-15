@@ -50,6 +50,11 @@ CHILDREN: dict[tuple[str, str], list[tuple[str, str, str, dict]]] = {
 }
 # Nested lists the schema names differently from the API property that holds them.
 ALIASES = {"uuid_blocks": "UuidSuffixBlocks", "iqn_blocks": "IqnSuffixBlocks", "model_bundle_version": "ModelBundleCombo"}
+# Lists the schema keeps in order where the API has one property per position:
+# schema attribute -> (API properties in list order, the value that means "not set").
+ORDERED_LISTS = {("policies", "network_connectivity"): {
+    "dns_servers_v4": (("PreferredIpv4dnsServer", "AlternateIpv4dnsServer"), "0.0.0.0"),
+    "dns_servers_v6": (("PreferredIpv6dnsServer", "AlternateIpv6dnsServer"), "::")}}
 TEMPLATE_KEYS = ("ucs_chassis_profile_template", "ucs_domain_profile_template", "ucs_server_profile_template",
                  "ucs_server_template")
 
@@ -550,6 +555,12 @@ class Importer:
                 obj["resources"] = self.group_members(obj)
             return obj
         key = (kind.category, kind.key)
+        for attribute, (properties, unset) in ORDERED_LISTS.get(key, {}).items():
+            values = [obj.get(name) for name in properties]
+            if values[0] in (None, "", unset) and values[1] not in (None, "", unset):
+                self.warnings.append(f"{kind.category}/{kind.key}/{obj.get('Name')}: only the alternate {attribute} is "
+                                     "set; in the list it becomes the preferred one")
+            obj[attribute] = [value for value in values if value not in (None, "", unset)]
         obj["names"] = [obj.get("Name")]  # port policies list their names
         if kind.category == "templates":
             obj["create_template"] = True
