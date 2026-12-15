@@ -1,27 +1,40 @@
 {
-  "Description": "",
-  "Name": "dummy",
+  "Description": {{ (item.description | default('', true)) | tojson }},
+  "Name": {{ (name_prefix ~ item.name ~ name_suffix) | tojson }},
   "ObjectType": "sdcard.Policy",
   "Organization": {
-    "Moid": "5ddea1e16972652d32b6493a",
-    "ObjectType": "organization.Organization",
-    "link": "https://us-east-1.intersight.com/api/v1/organization/Organizations/5ddea1e16972652d32b6493a"
+    "Moid": "{{ org_moids[organization].moid }}",
+    "ObjectType": "organization.Organization"
   },
-  "Partitions": [
-    {
-      "ClassId": "sdcard.Partition",
-      "ObjectType": "sdcard.Partition",
-      "Type": "OS",
-      "VirtualDrives": [
-        {
-          "ClassId": "sdcard.OperatingSystem",
-          "Enable": false,
-          "Name": "Hypervisor",
-          "ObjectType": "sdcard.OperatingSystem"
-        }
-      ]
-    }
-  ],
+{% set partitions = [] %}
+{% if item.enable_os | default(false) %}
+{% set partitions = partitions + [{
+  "ClassId": "sdcard.Partition",
+  "ObjectType": "sdcard.Partition",
+  "Type": "OS",
+  "VirtualDrives": [{
+    "ClassId": "sdcard.OperatingSystem",
+    "Enable": true,
+    "Name": "Hypervisor",
+    "ObjectType": "sdcard.OperatingSystem"
+  }]
+}] %}
+{% endif %}
+{% if item.enable_diagnostics | default(false) or item.enable_drivers | default(false)
+   or item.enable_huu | default(false) or item.enable_scu | default(false) %}
+{% set partitions = partitions + [{
+  "ClassId": "sdcard.Partition",
+  "ObjectType": "sdcard.Partition",
+  "Type": "Utility",
+  "VirtualDrives": [
+    {"ClassId": "sdcard.Diagnostics", "Enable": item.enable_diagnostics | default(false), "ObjectType": "sdcard.Diagnostics"},
+    {"ClassId": "sdcard.Drivers", "Enable": item.enable_drivers | default(false), "ObjectType": "sdcard.Drivers"},
+    {"ClassId": "sdcard.HostUpgradeUtility", "Enable": item.enable_huu | default(false), "ObjectType": "sdcard.HostUpgradeUtility"},
+    {"ClassId": "sdcard.ServerConfigurationUtility", "Enable": item.enable_scu | default(false), "ObjectType": "sdcard.ServerConfigurationUtility"}
+  ]
+}] %}
+{% endif %}
+  "Partitions": {{ partitions | tojson }},
 {% if item.tags | length > 0 %}
   "Tags": [
 {% for tag in item.tags %}

@@ -1,4 +1,7 @@
 {
+  "AccountLockoutDuration": {{ item.account_timeout_duration | default(0) | int }},
+  "AccountLockoutThreshold": {{ item.account_lockout_threshold | default(0) | int }},
+  "AccountUnlockMode": {{ item.account_unlock_method | default('Automatic') | tojson }},
   "Description": {{ (item.description | default('', true)) | tojson }},
   "Name": {{ (name_prefix ~ item.name ~ name_suffix) | tojson }},
   "ObjectType": "iam.EndPointUserPolicy",

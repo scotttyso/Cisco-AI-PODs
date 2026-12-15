@@ -286,7 +286,7 @@ class Result:
 
 
 class Importer:
-    def __init__(self, api, model: SchemaModel):
+    def __init__(self, api, model: SchemaModel, templates: Path | None = None):
         self.api = api
         self.model = model
         self.types = {(item.category, item.key): item for item in model.catalog()}
@@ -297,6 +297,8 @@ class Importer:
         self.warnings: list[str] = []
         self.include_tags = True
         self.keep: set[str] = set()
+        self.template_keep = template_mismatches(templates, model) if templates else {}
+        self.stack: list[dict] = []  # the objects being converted, outermost first (for ../ references)
 
     # ------------------------------------------------------------------------------------------------ discovery
     def organizations(self) -> list[dict]:
@@ -417,7 +419,9 @@ class Importer:
         return list(specs.values())
 
     def attach_children(self, kind: ImportType, objects: list[dict]) -> None:
-        for name, uri, parent, extra in self.child_specs(kind, objects):
+        specs = self.child_specs(kind, objects)
+        names = {spec[0] for spec in specs}
+        for name, uri, parent, extra in specs:
             by_parent: dict[str, list[dict]] = {}
             moids = [obj["Moid"] for obj in objects]
             try:
@@ -427,6 +431,11 @@ class Importer:
                         owner = (child.get(parent) or {}).get("Moid")
                         if kind.key == "port" and name == "port_modes" and "PortIdStart" in child:
                             child["port_list"] = list(range(child["PortIdStart"], child.get("PortIdEnd", child["PortIdStart"]) + 1))
+                        # vnics and vnics_from_template come from the same endpoint: a vNIC that follows a template
+                        # belongs in the second list only
+                        if name.endswith("_from_template") != bool(child.get("SrcTemplate")) \
+                                and (name.endswith("_from_template") or f"{name}_from_template" in names):
+                            continue
                         by_parent.setdefault(owner, []).append({**child, **extra})
             except ImportProblem as error:
                 if error.status == 401:
@@ -484,7 +493,8 @@ class Importer:
         hint = self.platform_hint(obj)
         shapes = self.model.shapes(self.model.defs[kind.definition])
         shapes.sort(key=lambda shape: hint not in self.platforms(shape))
-        self.keep = KEEP_DEFAULT.get((kind.category, kind.key), set())
+        self.keep = KEEP_DEFAULT.get((kind.category, kind.key), set()) | self.template_keep.get(
+            (kind.category, kind.key), set())
         best, problems, noted = None, [], []
         for shape in shapes:
             before = len(self.warnings)
@@ -579,10 +589,10 @@ class Importer:
                 self.warnings.append(f"{kind.category}/{kind.key}/{obj.get('Name')}: only the alternate {attribute} is "
                                      "set; in the list it becomes the preferred one")
             obj[attribute] = [value for value in values if value not in (None, "", unset)]
-        if key == ("policies", "system_qos"):  # the API names each class (Platinum, Gold, ...); the schema calls it priority
-            obj["Classes"] = [{**item, "Priority": item.get("Name")} for item in obj.get("Classes") or []]
+        if key == ("policies", "system_qos"):
             # Jumbo MTU is one flag for the policy; Fibre Channel always uses 2240, so it does not count
-            obj["jumbo_mtu"] = any(item.get("Mtu", 0) > 1500 for item in obj["Classes"] if item.get("Name") != "FC")
+            obj["jumbo_mtu"] = any(item.get("Mtu", 0) > 1500 for item in obj.get("Classes") or []
+                                   if item.get("Name") != "FC")
         obj["names"] = [obj.get("Name")]  # port policies list their names
         if kind.category == "templates":
             obj["create_template"] = True
@@ -612,8 +622,42 @@ class Importer:
             target = {name: obj.get(name) for name in ("Name", "Description", "UserLabel", "Tags") if obj.get(name)}
             if isinstance(assigned, dict) and assigned.get("Serial"):
                 target["serial_number"] = assigned["Serial"]
+            if key == ("profiles", "server"):
+                slot = obj.get("ServerPreAssignBySlot") or {}
+                obj["domain_name"] = slot.get("DomainName") or ""
+                if slot.get("ChassisId") or slot.get("SlotId"):  # 0 and 0 mean the profile is not pre-assigned
+                    target["ServerPreAssignBySlot"] = {**slot, "InitialAutoDeployMode": obj.get("InitialAutoDeployMode")}
             obj["targets"] = [target]
+        if key == ("policies", "local_user"):
+            obj["users"] = self.local_users(obj)
+        if key == ("policies", "sd_card"):
+            obj.update(self.sd_card_flags(obj))
         return obj
+
+    def local_users(self, policy: dict) -> list[dict]:
+        """The users of a local user policy. The API keeps each as a user object plus a role object that ties the user,
+        its role and the policy together; passwords are never returned."""
+        users = []
+        for link in self.api.list("iam/EndPointUserRoles", f"EndPointUserPolicy/Moid eq '{policy['Moid']}'"):
+            user = link.get("EndPointUser") or {}
+            roles = [self.names_cached(role, "Name").get("Name") for role in link.get("EndPointRole") or []]
+            name = self.names_cached(user, "Name").get("Name") if user else None
+            if name:
+                users.append({"Name": name, "Enabled": link.get("Enabled"), "Role": next(iter(roles), None), "Password": 1})
+                self.warnings.append(f"Local user policy {policy.get('Name')}: the password of {name} is not returned by "
+                                     "Intersight; password 1 is referenced, set local_user_password_1 in the vault")
+        return sorted(users, key=lambda item: item["Name"])
+
+    @staticmethod
+    def sd_card_flags(policy: dict) -> dict:
+        """The enable_* flags of an SD card policy, from the virtual drives of its partitions."""
+        enabled = {drive.get("ObjectType"): bool(drive.get("Enable"))
+                   for partition in policy.get("Partitions") or [] for drive in partition.get("VirtualDrives") or []}
+        return {"enable_os": enabled.get("sdcard.OperatingSystem", False),
+                "enable_diagnostics": enabled.get("sdcard.Diagnostics", False),
+                "enable_drivers": enabled.get("sdcard.Drivers", False),
+                "enable_huu": enabled.get("sdcard.HostUpgradeUtility", False),
+                "enable_scu": enabled.get("sdcard.ServerConfigurationUtility", False)}
 
     def group_members(self, group: dict) -> dict:
         """Targets and sub-targets a resource group lists by id. Groups that hold everything (Allow-All) have no list,
@@ -647,6 +691,14 @@ class Importer:
 
     def convert(self, obj: dict, node, org_moid: str, path: str, skipped: set, top: bool = False,
                 hint: str | None = None) -> dict:
+        self.stack.append(obj)
+        try:
+            return self.convert_level(obj, node, org_moid, path, skipped, top, hint)
+        finally:
+            self.stack.pop()
+
+    def convert_level(self, obj: dict, node, org_moid: str, path: str, skipped: set, top: bool = False,
+                      hint: str | None = None) -> dict:
         """The schema attributes of one API object. A nested object none of whose values came from the API is empty."""
         model = self.model
         required, props = model.required(node), model.properties(node)
@@ -679,7 +731,7 @@ class Importer:
                     continue
             else:
                 real += 1
-                if name not in required and name != "name" and not (top and name in self.keep) \
+                if name not in required and name != "name" and name not in self.keep \
                         and prop["kind"] in ("scalar", "scalar_list") \
                         and "default" in prop and value == prop["default"]:
                     continue
@@ -709,11 +761,18 @@ class Importer:
             return (names if kind == "scalar_list" else (names[0] if names else None)) if names else None
         if api.startswith("$ref:"):
             return self.extract_reference(api, kind, obj, org_moid, prop)
-        key = self.find_key(name, "" if api == "not_applicable" else api, obj)
-        if key is None:
-            return None
-        value = obj[key]
+        if "." in api:  # IpV4Config.Gateway is inside a nested object, ../Order is a property of the parent object
+            value = self.lookup(api, obj)
+            if value is None:
+                return None
+        else:
+            key = self.find_key(name, "" if api == "not_applicable" else api, obj)
+            if key is None:
+                return None
+            value = obj[key]
         if kind == "object":
+            if isinstance(value, list):  # the API lists what the schema has once (syslog LocalClients)
+                value = value[0] if value else None
             if is_stub(value):
                 value = self.full(value)
             return self.convert_item(value, prop, org_moid, f"{path}.{name}") if isinstance(value, dict) else None
@@ -736,6 +795,19 @@ class Importer:
             return [item for item in values if item not in (None, "")]
         result = self.coerce(value, prop, org_moid, path, name)
         return None if api == "Count" and result == 0 else result  # a zero count means none are configured
+
+    def lookup(self, api: str, obj: dict):
+        """The value an ``x-intersight-api`` path names: ``A.B`` descends into nested objects and each leading ``../``
+        starts from the object one level further out."""
+        holder, depth = obj, 0
+        while api.startswith("../"):
+            api, depth = api[3:], depth + 1
+        if depth:
+            index = len(self.stack) - 1 - depth
+            holder = self.stack[index] if index >= 0 else {}
+        for part in api.split("."):
+            holder = holder.get(part) if isinstance(holder, dict) else None
+        return holder
 
     def extract_reference(self, api: str, kind: str, obj: dict, org_moid: str, prop: dict):
         parts = api.split(":", 3) + [""] * 4
@@ -790,6 +862,63 @@ class Importer:
                 return None
             text = match
         return text
+
+
+def schema_defaults(model: "SchemaModel", category: str, key: str) -> dict[str, set[str]]:
+    """attribute -> the defaults (as JSON) the schema gives it anywhere in the definitions of one type."""
+    found: dict[str, set[str]] = {}
+    prefix = f"intersight.{category}.{key}"
+
+    def walk(node) -> None:
+        if isinstance(node, dict):
+            for name, prop in (node.get("properties") or {}).items():
+                if isinstance(prop, dict) and "default" in prop:
+                    found.setdefault(name, set()).add(json.dumps(prop["default"]))
+            for name, value in node.items():
+                if name != "properties":
+                    walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    for name, definition in model.defs.items():
+        if name == prefix or name.startswith(prefix + "."):
+            walk(definition)
+    return found
+
+
+def template_literal(text: str) -> str | None:
+    text = text.strip()
+    if text[:1] in "'\"" and text[-1:] == text[:1] and len(text) >= 2:
+        return json.dumps(text[1:-1])
+    lowered = text.lower()
+    if lowered in ("true", "false"):
+        return lowered
+    return text if re.fullmatch(r"-?\d+(\.\d+)?", text) else None
+
+
+TEMPLATE_DEFAULT = re.compile(r"item\.(\w+)\s*\|\s*default\(([^|)]*?)(?:,\s*(?:true|false))?\)|"
+                              r"\.get\(\s*'(\w+)'\s*,\s*([^(),]*?)\s*\)")
+
+
+def template_mismatches(templates: Path, model: "SchemaModel") -> dict[tuple[str, str], set[str]]:
+    """(category, type) -> attributes whose default in the deployment templates differs from the schema's default.
+    The deployment would apply the template's default to an attribute the YAML leaves out, so an import has to write
+    the attribute even when Intersight's value equals the schema default."""
+    result: dict[tuple[str, str], set[str]] = {}
+    for category in CATEGORIES:
+        folder = Path(templates) / category
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.glob("*.j2")):
+            key = path.name.split(".")[0]
+            defaults = schema_defaults(model, category, key)
+            for match in TEMPLATE_DEFAULT.finditer(path.read_text(encoding="utf-8")):
+                name, value = (match.group(1), match.group(2)) if match.group(1) else (match.group(3), match.group(4))
+                literal = template_literal(value)
+                if literal is not None and name in defaults and literal not in defaults[name]:
+                    result.setdefault((category, key), set()).add(name)
+    return result
 
 
 def match_option(text: str, options: list) -> str | None:
@@ -852,6 +981,7 @@ PAGE_EXAMPLES = {"domains": "domains", "x-series": "servers/x-series", "standalo
 UPLOADS = {"system": "intersight/system/uploads", "domains": "intersight/domains/uploads",
            "x-series": "intersight/servers/x-series/uploads", "standalone": "intersight/servers/standalone/uploads"}
 SYSTEM_FILE = "intersight/system.ezai.yaml"
+TEMPLATES = "roles/intersight_ucs_provision/templates/intersight"  # below the repository
 
 
 def route_table(repository: Path, page: str) -> dict[tuple[str, str], str]:

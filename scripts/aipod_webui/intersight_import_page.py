@@ -76,7 +76,7 @@ def import_form(handle) -> None:
         connected.set_text("Connecting...")
         try:
             api = await run.io_bound(ii.IntersightApi, url.value, key_id, secret_key)
-            importer = ii.Importer(api, model)
+            importer = ii.Importer(api, model, context.repository / ii.TEMPLATES)
             orgs = await run.io_bound(importer.organizations)
         except ii.ImportProblem as error:
             connected.set_text("")

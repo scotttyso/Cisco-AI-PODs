@@ -83,18 +83,26 @@ class ImportTest(unittest.TestCase):
         self.assertNotIn("AccountMoid", item)
         self.assertNotIn("description", item)
 
-    def test_ip_pool_blocks_and_enum_validation(self):
-        block = {"Moid": "b1", "From": "198.18.0.128", "Size": 64, "Gateway": "198.18.0.1",
-                 "Netmask": "255.255.254.0", "PrimaryDns": "198.18.5.53"}
-        pool = {"Moid": "pool1", "Name": "Inband", "AssignmentOrder": "sequential", "Organization": ORG,
-                "IpV4Blocks": [stub("b1", "ippool.IpV4Block", "ippool/IpV4Blocks")]}
-        importer = self.importer({"ippool/Pools": [pool]}, {"b1": block})
-        item = self.run_import(importer, ORG, "pools", "ip").documents["default"]["pools"]["ip"][0]
-        self.assertEqual(item["name"], "Inband")
-        self.assertNotIn("assignment_order", item)
-        # The gateway equals the schema default, so it is left out; the required "from" is always kept.
-        self.assertEqual(item["ipv4_blocks"], [{"from": "198.18.0.128", "netmask": "255.255.254.0",
-                                                "primary_dns": "198.18.5.53", "size": 64}])
+    def test_ip_pool_settings_come_from_the_block_or_from_the_pool(self):
+        """The API nests a block's gateway, netmask and DNS in the block's IpV4Config; a pool without block level
+        settings has them once, in the pool's IpV4Config."""
+        config = {"Gateway": "10.1.0.1", "Netmask": "255.255.254.0", "PrimaryDns": "10.1.5.53"}
+        block = {"Moid": "b1", "From": "10.1.0.128", "Size": 64, "IpV4Config": config}
+        pool = {"Moid": "pool1", "Name": "BlockLevel", "AssignmentOrder": "sequential", "Organization": ORG,
+                "IpV4Blocks": [stub("b1", "ippool.IpV4Block", "ippool/IpV4Blocks")],
+                "IpV4Config": {"Gateway": "", "Netmask": "", "PrimaryDns": "", "SecondaryDns": ""}}
+        shared = {"Moid": "pool2", "Name": "PoolLevel", "Organization": ORG, "EnableBlockLevelSubnetConfig": False,
+                  "IpV4Blocks": [{"From": "10.2.0.10", "Size": 8, "IpV4Config": {}}],
+                  "IpV4Config": {"Gateway": "10.2.0.1", "Netmask": "255.255.0.0", "PrimaryDns": "10.2.5.53"}}
+        importer = self.importer({"ippool/Pools": [pool, shared]}, {"b1": block})
+        items = {item["name"]: item for item in self.run_import(importer, ORG, "pools", "ip").documents["default"][
+            "pools"]["ip"]}
+        self.assertNotIn("assignment_order", items["BlockLevel"])
+        self.assertNotIn("ipv4_configuration", items["BlockLevel"])
+        self.assertEqual(items["BlockLevel"]["ipv4_blocks"][0]["gateway"], "10.1.0.1")
+        self.assertEqual(items["BlockLevel"]["ipv4_blocks"][0]["primary_dns"], "10.1.5.53")
+        self.assertEqual(items["PoolLevel"]["ipv4_configuration"]["gateway"], "10.2.0.1")
+        self.assertNotIn("gateway", items["PoolLevel"]["ipv4_blocks"][0])
 
     def test_profile_references_use_names_and_shared_org_prefix(self):
         profile = {"Moid": "c1", "Name": "chassis-1", "Organization": ORG, "Action": "Deploy",
@@ -206,6 +214,104 @@ class ImportTest(unittest.TestCase):
         classes[0]["Mtu"] = classes[2]["Mtu"] = 1500
         result = self.run_import(self.importer({"fabric/SystemQosPolicies": [policy]}), ORG, "policies", "system_qos")
         self.assertIs(result.documents["default"]["policies"]["system_qos"][0]["jumbo_mtu"], False)
+
+    def test_server_profile_pre_assignment_and_domain_name_are_kept_only_when_assigned(self):
+        profile = {"Moid": "s1", "Name": "srv-1", "Organization": ORG, "ServerPreAssignBySlot": {
+            "ChassisId": 2, "SlotId": 3, "DomainName": "fi-domain"}, "InitialAutoDeployMode": True,
+                   "AssignedServer": {"Serial": "FCH12345678", "Moid": "dev", "ObjectType": "compute.Blade", "Name": "n"}}
+        idle = {"Moid": "s2", "Name": "srv-2", "Organization": ORG,
+                "ServerPreAssignBySlot": {"ChassisId": 0, "SlotId": 0, "DomainName": ""}}
+        result = self.run_import(self.importer({"server/Profiles": [profile, idle]}), ORG, "profiles", "server")
+        items = {item["targets"][0]["name"]: item for item in result.documents["default"]["profiles"]["server"]}
+        self.assertEqual(items["srv-1"]["domain_name"], "fi-domain")
+        pre = items["srv-1"]["targets"][0]["pre_assign"]
+        self.assertEqual((pre["chassis_id"], pre["slot_id"]), (2, 3))
+        self.assertIs(pre["initial_auto_deploy_when_server_is_available"], True)
+        self.assertNotIn("pre_assign", items["srv-2"]["targets"][0])
+        self.assertNotIn("domain_name", items["srv-2"])
+
+    def test_local_user_policy_gets_its_users_and_lockout_settings(self):
+        policy = {"Moid": "lu", "Name": "users", "Organization": ORG, "AccountLockoutDuration": 300,
+                  "AccountLockoutThreshold": 5, "AccountUnlockMode": "Automatic"}
+        link = {"Moid": "r1", "Enabled": True, "EndPointUserPolicy": {"Moid": "lu"},
+                "EndPointUser": stub("u1", "iam.EndPointUser", "iam/EndPointUsers"),
+                "EndPointRole": [stub("ro", "iam.EndPointRole", "iam/EndPointRoles")]}
+        singles = {"u1": {"Moid": "u1", "Name": "nwdemo"}, "ro": {"Moid": "ro", "Name": "admin"}}
+        result = self.run_import(self.importer({"iam/EndPointUserPolicies": [policy], "iam/EndPointUserRoles": [link]},
+                                               singles), ORG, "policies", "local_user")
+        item = result.documents["default"]["policies"]["local_user"][0]
+        self.assertEqual(item["users"], [{"password": 1, "role": "admin", "username": "nwdemo"}])
+        self.assertEqual((item["account_lockout_threshold"], item["account_timeout_duration"]), (5, 300))
+        self.assertNotIn("account_unlock_method", item)  # Automatic is the default
+        self.assertTrue(any("password" in warning for warning in result.warnings))
+
+    def test_sd_card_flags_come_from_the_partitions(self):
+        policy = {"Moid": "sd", "Name": "sd", "Organization": ORG, "Partitions": [
+            {"Type": "OS", "VirtualDrives": [{"ObjectType": "sdcard.OperatingSystem", "Enable": True}]},
+            {"Type": "Utility", "VirtualDrives": [{"ObjectType": "sdcard.Drivers", "Enable": True},
+                                                  {"ObjectType": "sdcard.Diagnostics", "Enable": False}]}]}
+        result = self.run_import(self.importer({"sdcard/Policies": [policy]}), ORG, "policies", "sd_card")
+        item = result.documents["default"]["policies"]["sd_card"][0]
+        self.assertEqual((item["enable_os"], item["enable_drivers"]), (True, True))
+        self.assertIs(item["enable_diagnostics"], False)  # required, so written
+
+    def test_syslog_and_storage_lists_use_the_api_property_names(self):
+        syslog = {"Moid": "sy", "Name": "syslog", "Organization": ORG,
+                  "LocalClients": [{"MinSeverity": "error"}],
+                  "RemoteClients": [{"Hostname": "10.0.0.5", "MinSeverity": "warning", "Port": 514, "Enabled": True}]}
+        result = self.run_import(self.importer({"syslog/Policies": [syslog]}), ORG, "policies", "syslog")
+        item = result.documents["default"]["policies"]["syslog"][0]
+        self.assertEqual(item["local_logging"], {"minimum_severity": "error"})
+        self.assertEqual(item["remote_logging"], [{"hostname": "10.0.0.5"}])
+        group = {"Moid": "dg", "Name": "dg0", "RaidLevel": "Raid5", "ManualDriveGroup": {
+            "DedicatedHotSpares": "9", "SpanGroups": [{"Slots": "1-3"}]},
+                 "VirtualDrives": [{"Name": "VD0", "BootDrive": False, "Size": 0, "ExpandToAvailable": True}]}
+        storage = {"Moid": "st", "Name": "st", "Organization": ORG, "DriveGroup": [
+            stub("dg", "storage.DriveGroup", "storage/DriveGroups")]}
+        result = self.run_import(self.importer({"storage/StoragePolicies": [storage]}, {"dg": group}), ORG, "policies",
+                                 "storage")
+        drive = result.documents["default"]["policies"]["storage"][0]["drive_groups"][0]
+        self.assertEqual(drive["drive_array_spans"], [{"slots": "1-3"}])
+        self.assertEqual(drive["dedicated_hot_spares"], "9")
+        self.assertEqual(drive["virtual_drives"][0]["name"], "VD0")
+
+    def test_vnics_and_vnics_from_template_are_split_and_placement_order_comes_from_the_vnic(self):
+        policy = {"Moid": "l1", "Name": "LCP", "Organization": ORG, "TargetPlatform": "FIAttached"}
+        plain = {"Moid": "n1", "Name": "eno5", "Order": 3, "LanConnectivityPolicy": {"Moid": "l1"},
+                 "Placement": {"PciLink": 0, "SwitchId": "A"}}
+        templated = {"Moid": "n2", "Name": "eno6", "Order": 4, "LanConnectivityPolicy": {"Moid": "l1"},
+                     "SrcTemplate": stub("vt", "vnic.VnicTemplate", "vnic/VnicTemplates")}
+        singles = {"vt": {"Moid": "vt", "Name": "tpl", "Organization": {"Moid": "org-1"}}}
+        result = self.run_import(self.importer({"vnic/LanConnectivityPolicies": [policy],
+                                                "vnic/EthIfs": [plain, templated]}, singles),
+                                 ORG, "policies", "lan_connectivity")
+        item = result.documents["default"]["policies"]["lan_connectivity"][0]
+        self.assertEqual([vnic["names"] for vnic in item["vnics"]], [["eno5"]])
+        self.assertEqual([vnic["name"] for vnic in item["vnics_from_template"]], ["eno6"])
+        self.assertEqual(item["vnics_from_template"][0]["vnic_template"], "tpl")
+
+    def test_rss_enable_flag_comes_from_the_policy_not_the_hash_settings(self):
+        policy = {"Moid": "ea", "Name": "adapter", "Organization": ORG, "RssSettings": False,
+                  "RssHashSettings": {"Ipv4Hash": True, "Ipv6Hash": True}}
+        result = self.run_import(self.importer({"vnic/EthAdapterPolicies": [policy]}), ORG, "policies",
+                                 "ethernet_adapter")
+        item = result.documents["default"]["policies"]["ethernet_adapter"][0]
+        self.assertIs(item["receive_side_scaling"]["enable_receive_side_scaling"], False)
+
+    def test_attributes_with_a_different_template_default_are_written_even_at_the_schema_default(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory) / "policies"
+            folder.mkdir()
+            (folder / "boot_order.json.j2").write_text('"Secure": {{ item.enable_secure_boot | default(false) | tojson }}')
+            found = ii.template_mismatches(Path(directory), self.model)
+            self.assertEqual(found, {("policies", "boot_order"): {"enable_secure_boot"}})
+            policy = {"Moid": "b1", "Name": "PXE", "Organization": ORG, "EnableSecureBoot": True}
+            importer = ii.Importer(FakeApi({"boot/PrecisionPolicies": [policy]}), self.model, Path(directory))
+            importer.organizations()
+            item = importer.run(importer.discover(ORG, [("policies", "boot_order")])).documents["default"]["policies"][
+                "boot_order"][0]
+            self.assertIs(item["enable_secure_boot"], True)  # the schema default, written because the template differs
 
     def test_tags_are_left_out_unless_requested(self):
         policy = {"Moid": "p1", "Name": "NTP", "NtpServers": ["0.pool.ntp.org"], "Organization": ORG,

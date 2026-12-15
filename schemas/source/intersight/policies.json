@@ -1167,31 +1167,6 @@
                             "type": "string",
                             "x-intersight-api": "CbsCmnMemCtrllerPwrDnEnDdr"
                         },
-                        "cbs_cmn_mem_dram_refresh_rate": {
-                            "default": "platform-default",
-                            "description": "The default value is `platform-default`.  BIOS Token for setting DRAM Refresh Rate configuration.  AMD CBS: Sets DRAM refresh interval.\nDefault: 3.9 usec\nTypical values: 1.95 usec, 3.9 usec\nNote: lower interval (1.95 usec) means more frequent refresh.\n  * `platform-default` - Default value used by the platform for the BIOS setting.\n  * `1.95 usec` - Value - 1.95 usec for configuring CbsCmnMemCCtrllerBankSwapModeDdr token.\n  * `3.9 usec` - Value - 3.9 usec for configuring CbsCmnMemCCtrllerBankSwapModeDdr token.",
-                            "enum": [
-                                "platform-default",
-                                "1.95 usec",
-                                "3.9 usec"
-                            ],
-                            "title": "cbs_cmn_mem_dram_refresh_rate",
-                            "type": "string",
-                            "x-intersight-api": "CbsCmnMemCCtrllerBankSwapModeDdr"
-                        },
-                        "cbs_cmn_mem_healing_bist_enable_bit_mask_ddr": {
-                            "default": "platform-default",
-                            "description": "The default value is `platform-default`.  BIOS Token for setting DDR Healing BIST configuration.  AMD CBS: Enables full memory test/healing options (separate from interface/data-eye MBIST). Includes PMU-based BIST, DRAM self-healing BIST, or both.\n  * `platform-default` - Default value used by the platform for the BIOS setting.\n  * `PMU Mem BIST` - Value - PMU Mem BIST for configuring CbsCmnMemCCtrllerBankSwapModeDdr token.\n  * `PMU and Self-Healing Mem BIST` - Value - PMU and Self-Healing Mem BIST for configuring CbsCmnMemCCtrllerBankSwapModeDdr token.\n  * `Self-Healing Mem BIST` - Value - Self-Healing Mem BIST for configuring CbsCmnMemCCtrllerBankSwapModeDdr token.",
-                            "enum": [
-                                "platform-default",
-                                "PMU Mem BIST",
-                                "PMU and Self-Healing Mem BIST",
-                                "Self-Healing Mem BIST"
-                            ],
-                            "title": "cbs_cmn_mem_healing_bist_enable_bit_mask_ddr",
-                            "type": "string",
-                            "x-intersight-api": "CbsCmnMemCCtrllerBankSwapModeDdr"
-                        },
                         "cbs_cmn_mem_map_bank_interleave_ddr4": {
                             "default": "platform-default",
                             "description": "The default value is `platform-default`.  BIOS Token for setting Chipset Interleave configuration.  AMD CBS: Controls chip-set-level DDR4 bank interleaving to improve memory bandwidth utilization.\n  * `platform-default` - Default value used by the platform for the BIOS setting.\n  * `Auto` - Value - Auto for configuring CbsCmnMemMapBankInterleaveDdr4 token.\n  * `disabled` - Value - disabled for configuring CbsCmnMemMapBankInterleaveDdr4 token.\n  * `Enabled` - Value - Enabled for configuring CbsCmnMemMapBankInterleaveDdr4 token.",
@@ -9664,7 +9639,7 @@
                     "description": "The default value is `true`.  Receive Side Scaling allows the incoming traffic to be spread across multiple CPU cores.",
                     "title": "enable_receive_side_scaling",
                     "type": "boolean",
-                    "x-intersight-api": "Enable"
+                    "x-intersight-api": "../RssSettings"
                 },
                 "enable_tcp_and_ipv4_hash": {
                     "default": true,
@@ -10776,7 +10751,7 @@
                             "title": "targets - Fc Target Members - object_type: fabric.FcZoneMember",
                             "type": "array",
                             "uniqueItems": true,
-                            "x-intersight-api": "ObjectType",
+                            "x-intersight-api": "FcTargetMembers",
                             "x-intersight-object-type": "fabric.FcZoneMember"
                         }
                     },
@@ -13136,7 +13111,7 @@
                         "minimum": 0,
                         "title": "pci_order",
                         "type": "integer",
-                        "x-intersight-api": "Order"
+                        "x-intersight-api": "../Order"
                     },
                     "maxItems": 2,
                     "minItems": 1,
@@ -13502,7 +13477,7 @@
                         "minimum": 0,
                         "title": "pci_order",
                         "type": "integer",
-                        "x-intersight-api": "Order"
+                        "x-intersight-api": "../Order"
                     },
                     "maxItems": 2,
                     "minItems": 1,
@@ -13956,7 +13931,7 @@
                     "minimum": 0,
                     "title": "pci_order",
                     "type": "integer",
-                    "x-intersight-api": "Order"
+                    "x-intersight-api": "../Order"
                 },
                 "slot_id": {
                     "default": "",
@@ -14519,6 +14494,33 @@
                 {
                     "description": "Enables creation of local users on endpoints.",
                     "properties": {
+                        "account_lockout_threshold": {
+                            "default": 0,
+                            "description": "The default value is `0`.  The number of failed login attempts after which the account is locked. `0` disables the account lockout.",
+                            "minimum": 0,
+                            "title": "account_lockout_threshold",
+                            "type": "integer",
+                            "x-intersight-api": "AccountLockoutThreshold"
+                        },
+                        "account_timeout_duration": {
+                            "default": 0,
+                            "description": "The default value is `0`.  The time in seconds that an account stays locked before it is unlocked automatically.",
+                            "minimum": 0,
+                            "title": "account_timeout_duration",
+                            "type": "integer",
+                            "x-intersight-api": "AccountLockoutDuration"
+                        },
+                        "account_unlock_method": {
+                            "default": "Automatic",
+                            "description": "The default value is `Automatic`.  How a locked account is unlocked.\n  * `Automatic` - The account is unlocked when the lockout duration ends.\n  * `Manual` - An administrator has to unlock the account.",
+                            "enum": [
+                                "Automatic",
+                                "Manual"
+                            ],
+                            "title": "account_unlock_method",
+                            "type": "string",
+                            "x-intersight-api": "AccountUnlockMode"
+                        },
                         "password_properties": {
                             "$ref": "#/definitions/local_user.password_properties"
                         },
@@ -20459,7 +20461,7 @@
                         "minimum": 0,
                         "title": "pci_order",
                         "type": "integer",
-                        "x-intersight-api": "Order"
+                        "x-intersight-api": "../Order"
                     },
                     "maxItems": 255,
                     "minItems": 1,
@@ -20688,7 +20690,7 @@
                         "minimum": 0,
                         "title": "pci_order",
                         "type": "integer",
-                        "x-intersight-api": "Order"
+                        "x-intersight-api": "../Order"
                     },
                     "maxItems": 2,
                     "minItems": 1,
@@ -20917,7 +20919,7 @@
                     "minimum": 0,
                     "title": "pci_order",
                     "type": "integer",
-                    "x-intersight-api": "Order"
+                    "x-intersight-api": "../Order"
                 },
                 "slot_id": {
                     "default": "",
@@ -22942,7 +22944,7 @@
                             "title": "snmp_trap_destinations - Snmp Trap Destinations - object_type: snmp.Trap",
                             "type": "array",
                             "uniqueItems": true,
-                            "x-intersight-api": "ObjectType",
+                            "x-intersight-api": "SnmpTraps",
                             "x-intersight-object-type": "snmp.Trap"
                         },
                         "snmp_users": {
@@ -22955,7 +22957,7 @@
                             "title": "snmp_users - Snmp Users - object_type: snmp.User",
                             "type": "array",
                             "uniqueItems": true,
-                            "x-intersight-api": "ObjectType",
+                            "x-intersight-api": "SnmpUsers",
                             "x-intersight-object-type": "snmp.User"
                         },
                         "system_contact": {
@@ -23264,7 +23266,7 @@
                             "title": "drive_groups - Drive Groups - Intersight Uri: storage/DriveGroups",
                             "type": "array",
                             "uniqueItems": true,
-                            "x-intersight-api": "drive_groups"
+                            "x-intersight-api": "DriveGroup"
                         },
                         "global_hot_spares": {
                             "default": "",
@@ -23366,7 +23368,7 @@
                     "pattern": "^$|^(((\\d{1,2})|(\\d{1,2}-\\d{1,2}))(,((\\d{1,2})|(\\d{1,2}-\\d{1,2})))*)$",
                     "title": "dedicated_hot_spares",
                     "type": "string",
-                    "x-intersight-api": "DedicatedHotSpares"
+                    "x-intersight-api": "ManualDriveGroup.DedicatedHotSpares"
                 },
                 "drive_array_spans": {
                     "description": "Enter list of Disk IDs separated by comma or hypen. Sample format is 1, 3 or 4-6, 8. Non spanned RAID levels like RAID0, RAID1, RAID5 and RAID6 expect a single group of disks whereas spanned RAID levels need multiple groups of disks with each group representing a span group. Non spanned RAID levels expect one span group and spanned RAID levels accept minimum 2 span groups and up to 8.\n\nRequired Attributes:\n  * `slots`",
@@ -23378,7 +23380,7 @@
                     "title": "drive_array_spans - Drive Array Spans - object_type: storage.SpanDrives",
                     "type": "array",
                     "uniqueItems": true,
-                    "x-intersight-api": "SpanGroups",
+                    "x-intersight-api": "ManualDriveGroup.SpanGroups",
                     "x-intersight-object-type": "storage.SpanDrives"
                 },
                 "name": {
@@ -23427,7 +23429,7 @@
                     "title": "virtual_drives - Virtual Drives",
                     "type": "array",
                     "uniqueItems": true,
-                    "x-intersight-api": "ObjectType",
+                    "x-intersight-api": "VirtualDrives",
                     "x-intersight-object-type": "storage.VirtualDriveConfiguration"
                 }
             },
@@ -24041,7 +24043,7 @@
                             "title": "remote_logging - Remote Logging - object_type: syslog.RemoteLoggingClient",
                             "type": "array",
                             "uniqueItems": true,
-                            "x-intersight-api": "ObjectType",
+                            "x-intersight-api": "RemoteClients",
                             "x-intersight-object-type": "syslog.RemoteLoggingClient"
                         }
                     },
@@ -24329,7 +24331,7 @@
                     ],
                     "title": "priority",
                     "type": "string",
-                    "x-intersight-api": "Priority"
+                    "x-intersight-api": "Name"
                 },
                 "state": {
                     "default": "Disabled",
@@ -24387,7 +24389,7 @@
                     ],
                     "title": "priority",
                     "type": "string",
-                    "x-intersight-api": "Priority"
+                    "x-intersight-api": "Name"
                 },
                 "state": {
                     "default": "Disabled",
@@ -24725,7 +24727,7 @@
                             "title": "add_virtual_media - Add Virtual Media - object_type: vmedia.Mapping",
                             "type": "array",
                             "uniqueItems": true,
-                            "x-intersight-api": "ObjectType",
+                            "x-intersight-api": "Mappings",
                             "x-intersight-object-type": "vmedia.Mapping"
                         },
                         "enable_low_power_usb": {

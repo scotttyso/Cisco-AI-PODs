@@ -81,7 +81,8 @@
                             "uniqueItems": true
                         },
                         "ipv4_configuration": {
-                            "$ref": "#/definitions/ip.ipv4_configuration"
+                            "$ref": "#/definitions/ip.ipv4_configuration",
+                            "x-intersight-api": "IpV4Config"
                         },
                         "ipv6_blocks": {
                             "description": "A block of IPv6 addresses.\n\nNote: Only assign either size or to, not both.\n\nRequired Attributes:\n  * `from`\n  * `size` or `to`\n\nOptional Attributes:\n  * `id_mapping_policy`\n\nTo configure block level IP settings include:\n  * `gateway` - Optional\n  * `prefix`\n  * `primary_dns` - Optional\n  * `secondary_dns` - Optional",
@@ -95,7 +96,8 @@
                             "uniqueItems": true
                         },
                         "ipv6_configuration": {
-                            "$ref": "#/definitions/ip.ipv6_configuration"
+                            "$ref": "#/definitions/ip.ipv6_configuration",
+                            "x-intersight-api": "IpV6Config"
                         }
                     },
                     "required": [],
@@ -148,7 +150,7 @@
                     "pattern": "^0.0.0.0|(([1-9]|[1-9][0-9]{1}|1[0-9]{2}|2[0-1][0-9]|22[0-3])\\.)(([01]?[0-9]?[0-9]|2([0-4][0-9]|5[0-5]))\\.){2}([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])$",
                     "title": "gateway",
                     "type": "string",
-                    "x-intersight-api": "Gateway"
+                    "x-intersight-api": "IpV4Config.Gateway"
                 },
                 "id_mapping_policy": {
                     "default": "",
@@ -175,7 +177,7 @@
                     "pattern": "^(([1-9]|[1-9][0-9]{1}|1[0-9]{2}|2[0-4][0-9]|25[0-5])\\.)(([01]?[0-9]?[0-9]|2([0-4][0-9]|5[0-5]))\\.){2}([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])$",
                     "title": "netmask",
                     "type": "string",
-                    "x-intersight-api": "Netmask"
+                    "x-intersight-api": "IpV4Config.Netmask"
                 },
                 "primary_dns": {
                     "default": "208.67.220.220",
@@ -188,7 +190,7 @@
                     "pattern": "^(([1-9]|[1-9][0-9]{1}|1[0-9]{2}|2[0-1][0-9]|22[0-3])\\.)(([01]?[0-9]?[0-9]|2([0-4][0-9]|5[0-5]))\\.){2}([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])$",
                     "title": "primary_dns",
                     "type": "string",
-                    "x-intersight-api": "PrimaryDns"
+                    "x-intersight-api": "IpV4Config.PrimaryDns"
                 },
                 "secondary_dns": {
                     "default": "208.67.222.222",
@@ -202,7 +204,7 @@
                     "pattern": "^$|^(([1-9]|[1-9][0-9]{1}|1[0-9]{2}|2[0-1][0-9]|22[0-3])\\.)(([01]?[0-9]?[0-9]|2([0-4][0-9]|5[0-5]))\\.){2}([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])$",
                     "title": "secondary_dns",
                     "type": "string",
-                    "x-intersight-api": "SecondaryDns"
+                    "x-intersight-api": "IpV4Config.SecondaryDns"
                 },
                 "size": {
                     "default": 255,
@@ -336,7 +338,7 @@
                     "pattern": "^::$|^(([0-9A-Fa-f]{1,4}:([0-9A-Fa-f]{1,4}:([0-9A-Fa-f]{1,4}:([0-9A-Fa-f]{1,4}:([0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{0,4}|:[0-9A-Fa-f]{1,4})?|(:[0-9A-Fa-f]{1,4}){0,2})|(:[0-9A-Fa-f]{1,4}){0,3})|(:[0-9A-Fa-f]{1,4}){0,4})|:(:[0-9A-Fa-f]{1,4}){0,5})((:[0-9A-Fa-f]{1,4}){2}|:(25[0-5]|(2[0-4]|1[0-9]|[1-9])?[0-9])(\\.(25[0-5]|(2[0-4]|1[0-9]|[1-9])?[0-9])){3})|(([0-9A-Fa-f]{1,4}:){1,6}|:):[0-9A-Fa-f]{0,4}|([0-9A-Fa-f]{1,4}:){7}:)$",
                     "title": "gateway",
                     "type": "string",
-                    "x-intersight-api": "Gateway"
+                    "x-intersight-api": "IpV6Config.Gateway"
                 },
                 "id_mapping_policy": {
                     "default": "",
@@ -359,7 +361,7 @@
                     "minimum": 1,
                     "title": "prefix",
                     "type": "integer",
-                    "x-intersight-api": "Prefix"
+                    "x-intersight-api": "IpV6Config.Prefix"
                 },
                 "primary_dns": {
                     "default": "2620:119:53::53",
@@ -372,7 +374,7 @@
                     "pattern": "^$|^(([0-9A-Fa-f]{1,4}:([0-9A-Fa-f]{1,4}:([0-9A-Fa-f]{1,4}:([0-9A-Fa-f]{1,4}:([0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{0,4}|:[0-9A-Fa-f]{1,4})?|(:[0-9A-Fa-f]{1,4}){0,2})|(:[0-9A-Fa-f]{1,4}){0,3})|(:[0-9A-Fa-f]{1,4}){0,4})|:(:[0-9A-Fa-f]{1,4}){0,5})((:[0-9A-Fa-f]{1,4}){2}|:(25[0-5]|(2[0-4]|1[0-9]|[1-9])?[0-9])(\\.(25[0-5]|(2[0-4]|1[0-9]|[1-9])?[0-9])){3})|(([0-9A-Fa-f]{1,4}:){1,6}|:):[0-9A-Fa-f]{0,4}|([0-9A-Fa-f]{1,4}:){7}:)$",
                     "title": "primary_dns",
                     "type": "string",
-                    "x-intersight-api": "PrimaryDns"
+                    "x-intersight-api": "IpV6Config.PrimaryDns"
                 },
                 "secondary_dns": {
                     "default": "2620:119:35::35",
@@ -386,7 +388,7 @@
                     "pattern": "^$|^(([0-9A-Fa-f]{1,4}:([0-9A-Fa-f]{1,4}:([0-9A-Fa-f]{1,4}:([0-9A-Fa-f]{1,4}:([0-9A-Fa-f]{1,4}:[0-9A-Fa-f]{0,4}|:[0-9A-Fa-f]{1,4})?|(:[0-9A-Fa-f]{1,4}){0,2})|(:[0-9A-Fa-f]{1,4}){0,3})|(:[0-9A-Fa-f]{1,4}){0,4})|:(:[0-9A-Fa-f]{1,4}){0,5})((:[0-9A-Fa-f]{1,4}){2}|:(25[0-5]|(2[0-4]|1[0-9]|[1-9])?[0-9])(\\.(25[0-5]|(2[0-4]|1[0-9]|[1-9])?[0-9])){3})|(([0-9A-Fa-f]{1,4}:){1,6}|:):[0-9A-Fa-f]{0,4}|([0-9A-Fa-f]{1,4}:){7}:)$",
                     "title": "secondary_dns",
                     "type": "string",
-                    "x-intersight-api": "SecondaryDns"
+                    "x-intersight-api": "IpV6Config.SecondaryDns"
                 },
                 "size": {
                     "default": 255,

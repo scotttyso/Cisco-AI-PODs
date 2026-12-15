@@ -7,6 +7,17 @@ The format is based on Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Import Configuration mapping fixes found by auditing every type against live Intersight data:
+  - IP pools: gateway, netmask, prefix and DNS are read from the block's (or the pool's) `IpV4Config` / `IpV6Config`, so pools with the gateway inside or outside the block import correctly.
+  - Syslog `local_logging` / `remote_logging`, SNMP traps and users, virtual media mappings and storage `drive_groups` (virtual drives, spans, hot spares) now use the API property names of their lists.
+  - LAN connectivity vNICs are split into `vnics` and `vnics_from_template` (only vNICs created from a template go to the latter), and `pci_order` and the Ethernet adapter's `enable_receive_side_scaling` come from the parent object.
+  - Server profiles import `domain_name` and `pre_assign` (only when a chassis or slot is assigned, with the initial auto deploy flag); Local User policies import their users (passwords are not returned: `password: 1` and a warning), lockout threshold, duration and unlock method; SD Card policies import the `enable_os/diagnostics/drivers/huu/scu` flags.
+  - An attribute is written even when equal to the schema default if the deployment template's own default differs (for example `enable_secure_boot`, `lldp_enable_transmit`, `power_restore`), so redeploying the YAML keeps the configuration from Intersight.
+  - The Unified Edge QoS `priority` API name is `Name`.
+- The SD Card policy template creates the OS and utility partitions instead of a placeholder.
+- Local User policies deploy `account_lockout_threshold`, `account_timeout_duration` and `account_unlock_method`.
+
+### Fixed
 - Import Configuration of System QoS policies: each class keeps its name as `priority` (Platinum, Gold, Silver, Bronze, FC, Best Effort; they were all imported as Best Effort), Fibre Channel and `packet_drop` are kept, and `jumbo_mtu` is set when the classes use a 9216 MTU. `jumbo_mtu` is written even though the schema lists true as its default, because the deployment treats a missing value as false.
 
 ### Fixed
