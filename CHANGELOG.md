@@ -6,6 +6,8 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.1.69] - 2026-12-15
+
 ### Changed
 - On the Intersight pages (and every page whose Variables list has optional files) the delete button now deletes the file and takes it off the file list instead of leaving it listed as "optional, not deployed". A new restore button next to it brings removed files back, and a removed file reappears by itself when it is saved again (for example by Import Configuration).
 

@@ -1,0 +1,6 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.69 - Delete removes optional files from the Variables list, with a restore button
+
+minor_changes:
+  - The delete button on a page's Variables list now deletes an optional file and takes it off the list; a new restore button brings removed files back, and a removed file reappears when it is saved again
