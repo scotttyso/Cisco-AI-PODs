@@ -115,6 +115,7 @@ class ImportTest(unittest.TestCase):
         policy = {"Moid": "v1", "Name": "VLANs", "Organization": ORG, "TargetPlatform": "UCS Domain",
                   "Tags": [{"Key": "site", "Value": "lab"}]}
         vlans = [{"Moid": "a", "Name": "MachineNetwork", "VlanId": 100, "AutoAllowOnUplinks": True,
+                  "SharingType": "None", "PrimaryVlanId": 0,
                   "EthNetworkPolicy": {"Moid": "v1"}, "IsNative": True,
                   "MulticastPolicy": stub("mc", "fabric.MulticastPolicy", "fabric/MulticastPolicies")}]
         singles = {"mc": {"Moid": "mc", "Name": "Multicast", "Organization": {"Moid": "org-1"}}}
@@ -127,6 +128,8 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(entry["multicast_policy"], "Multicast")  # required, so kept although it equals the default
         self.assertIs(entry["native_vlan"], True)
         self.assertIs(entry["name_prefix"], False)
+        self.assertNotIn("sharing_type", entry)  # the defaults of the two attributes that depend on each other
+        self.assertNotIn("primary_vlan_id", entry)
         self.assertNotIn("tags", item)  # this variant of the schema does not accept tags
         self.assertEqual(result.warnings, [])
         self.assertEqual(ii.validate(self.model, ii.render({"default": {"policies": {"vlan": [item]}}}, None, "x")), [])

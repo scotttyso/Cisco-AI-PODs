@@ -29969,8 +29969,8 @@
                     "x-intersight-api": "IsNative"
                 },
                 "primary_vlan_id": {
-                    "default": 1,
-                    "description": "The default value is `1`.  The Primary VLAN ID of the VLAN, if the sharing type of the VLAN is Isolated or Community.",
+                    "default": 0,
+                    "description": "The default value is `0`.  The Primary VLAN ID of the VLAN, if the sharing type of the VLAN is Isolated or Community.",
                     "maximum": 4093,
                     "minimum": 0,
                     "title": "primary_vlan_id",
