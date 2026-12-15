@@ -55,6 +55,9 @@ ALIASES = {"uuid_blocks": "UuidSuffixBlocks", "iqn_blocks": "IqnSuffixBlocks", "
 ORDERED_LISTS = {("policies", "network_connectivity"): {
     "dns_servers_v4": (("PreferredIpv4dnsServer", "AlternateIpv4dnsServer"), "0.0.0.0"),
     "dns_servers_v6": (("PreferredIpv6dnsServer", "AlternateIpv6dnsServer"), "::")}}
+# Attributes written even when they equal the schema default, because the deployment treats a missing one differently
+# (system QoS: jumbo_mtu is false unless it is set, although the schema documents true as its default).
+KEEP_DEFAULT = {("policies", "system_qos"): {"jumbo_mtu"}}
 TEMPLATE_KEYS = ("ucs_chassis_profile_template", "ucs_domain_profile_template", "ucs_server_profile_template",
                  "ucs_server_template")
 
@@ -293,6 +296,7 @@ class Importer:
         self.org_names: dict[str, str] = {}
         self.warnings: list[str] = []
         self.include_tags = True
+        self.keep: set[str] = set()
 
     # ------------------------------------------------------------------------------------------------ discovery
     def organizations(self) -> list[dict]:
@@ -479,7 +483,8 @@ class Importer:
         skipped = SKIPPED_ATTRIBUTES.get(kind.category, set())
         hint = self.platform_hint(obj)
         shapes = self.model.shapes(self.model.defs[kind.definition])
-        shapes.sort(key=lambda shape: hint not in (self.model.properties(shape).get("target_platform") or {}).get("enum", []))
+        shapes.sort(key=lambda shape: hint not in self.platforms(shape))
+        self.keep = KEEP_DEFAULT.get((kind.category, kind.key), set())
         best, problems, noted = None, [], []
         for shape in shapes:
             before = len(self.warnings)
@@ -495,6 +500,19 @@ class Importer:
         self.warnings += noted
         self.warnings.append(f"{path}: not fully valid for the schema ({problems[0]})")
         return best or {}
+
+    @staticmethod
+    def platforms(shape: list) -> list:
+        """The target platform(s) a variant of a definition is for: its fixed value when it has one."""
+        for leaf in shape:
+            prop = (leaf.get("properties") or {}).get("target_platform") or {}
+            if "const" in prop:
+                return [prop["const"]]
+        for leaf in shape:
+            options = ((leaf.get("properties") or {}).get("target_platform") or {}).get("enum")
+            if options:
+                return list(options)
+        return []
 
     def platform_hint(self, obj: dict) -> str | None:
         """The platform a policy is used on, read from the profiles that use it when the object does not say."""
@@ -561,6 +579,10 @@ class Importer:
                 self.warnings.append(f"{kind.category}/{kind.key}/{obj.get('Name')}: only the alternate {attribute} is "
                                      "set; in the list it becomes the preferred one")
             obj[attribute] = [value for value in values if value not in (None, "", unset)]
+        if key == ("policies", "system_qos"):  # the API names each class (Platinum, Gold, ...); the schema calls it priority
+            obj["Classes"] = [{**item, "Priority": item.get("Name")} for item in obj.get("Classes") or []]
+            # Jumbo MTU is one flag for the policy; Fibre Channel always uses 2240, so it does not count
+            obj["jumbo_mtu"] = any(item.get("Mtu", 0) > 1500 for item in obj["Classes"] if item.get("Name") != "FC")
         obj["names"] = [obj.get("Name")]  # port policies list their names
         if kind.category == "templates":
             obj["create_template"] = True
@@ -657,7 +679,8 @@ class Importer:
                     continue
             else:
                 real += 1
-                if name not in required and name != "name" and prop["kind"] in ("scalar", "scalar_list") \
+                if name not in required and name != "name" and not (top and name in self.keep) \
+                        and prop["kind"] in ("scalar", "scalar_list") \
                         and "default" in prop and value == prop["default"]:
                     continue
             item[name] = value

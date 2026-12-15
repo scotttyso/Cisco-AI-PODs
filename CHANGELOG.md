@@ -7,6 +7,9 @@ The format is based on Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Import Configuration of System QoS policies: each class keeps its name as `priority` (Platinum, Gold, Silver, Bronze, FC, Best Effort; they were all imported as Best Effort), Fibre Channel and `packet_drop` are kept, and `jumbo_mtu` is set when the classes use a 9216 MTU. `jumbo_mtu` is written even though the schema lists true as its default, because the deployment treats a missing value as false.
+
+### Fixed
 - Import Configuration now imports the DNS servers of a Network Connectivity policy as `dns_servers_v4` / `dns_servers_v6` (the preferred server first, then the alternate; unset ones are left out). They were skipped because the schema has no API mapping for them.
 
 ## [0.1.71] - 2026-12-15

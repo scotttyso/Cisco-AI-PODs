@@ -188,6 +188,22 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(item["dns_servers_v4"], ["10.0.0.1", "10.0.0.2"])
         self.assertNotIn("dns_servers_v6", item)
 
+    def test_system_qos_classes_keep_their_names_and_set_jumbo_mtu(self):
+        classes = [{"Name": "Best Effort", "AdminState": "Enabled", "Cos": 255, "Mtu": 9216, "Weight": 5,
+                    "PacketDrop": True},
+                   {"Name": "FC", "AdminState": "Enabled", "Cos": 3, "Mtu": 2240, "Weight": 10, "PacketDrop": False},
+                   {"Name": "Platinum", "AdminState": "Enabled", "Cos": 5, "Mtu": 9216, "Weight": 10,
+                    "PacketDrop": False}]
+        policy = {"Moid": "q1", "Name": "QoS", "Organization": ORG, "TargetPlatform": "UCS Domain", "Classes": classes}
+        result = self.run_import(self.importer({"fabric/SystemQosPolicies": [policy]}), ORG, "policies", "system_qos")
+        item = result.documents["default"]["policies"]["system_qos"][0]
+        self.assertEqual([entry["priority"] for entry in item["classes"]], ["Best Effort", "FC", "Platinum"])
+        self.assertIs(item["jumbo_mtu"], True)  # written although true is the schema default
+        self.assertEqual(result.warnings, [])
+        classes[0]["Mtu"] = classes[2]["Mtu"] = 1500
+        result = self.run_import(self.importer({"fabric/SystemQosPolicies": [policy]}), ORG, "policies", "system_qos")
+        self.assertIs(result.documents["default"]["policies"]["system_qos"][0]["jumbo_mtu"], False)
+
     def test_tags_are_left_out_unless_requested(self):
         policy = {"Moid": "p1", "Name": "NTP", "NtpServers": ["0.pool.ntp.org"], "Organization": ORG,
                   "Tags": [{"Key": "Module", "Value": "easy-imm"}]}
