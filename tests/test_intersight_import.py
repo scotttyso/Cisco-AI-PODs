@@ -212,8 +212,8 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(ii.validate(self.model, text), [])
 
     def test_placement_replaces_the_page_files_or_adds_uploads(self):
-        result = ii.Result(documents={"default": {"policies": {"ntp": [{"name": "NTP", "ntp_servers": ["a.example"]}],
-                                                              "snmp": [{"name": "SNMP"}]}}},
+        policies = {"ntp": [{"name": "NTP", "ntp_servers": ["a.example"]}], "snmp": [{"name": "SNMP"}]}
+        result = ii.Result(documents={"default": {"policies": policies}},
                            system={"organizations": [{"name": "default"}]})
         route = ii.route_table(REPOSITORY, "domains")
         self.assertEqual(route[("policies", "ntp")], "intersight/domains/policies.ezai.yaml")
