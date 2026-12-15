@@ -1,0 +1,6 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.71 - Import Configuration keeps everything in the page's own files
+
+minor_changes:
+  - Import Configuration with Replace the page's default files puts every imported object in the page's own files instead of splitting them between the page files and the uploads folder, and deletes files an earlier import left in the uploads folder

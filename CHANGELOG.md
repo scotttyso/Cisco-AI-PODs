@@ -6,6 +6,8 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.1.71] - 2026-12-15
+
 ### Changed
 - Import Configuration with **Replace the page's default files** now puts every imported object in the page's own files (a type the default example does not list goes to the page's file for its category) instead of splitting them between the page files and the uploads folder, and deletes files an earlier import left in the uploads folder.
 
