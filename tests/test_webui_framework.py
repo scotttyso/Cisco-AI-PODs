@@ -970,9 +970,8 @@ class UploadTest(unittest.TestCase):
     def test_removed_optional_files_leave_the_list_until_they_are_saved_again(self):
         from types import SimpleNamespace
         with tempfile.TemporaryDirectory() as directory:
-            pages_state: dict = {}
-            store = SimpleNamespace(page_state=lambda key: pages_state.get(key, {}),
-                                    save_page_state=lambda key, state: pages_state.__setitem__(key, state))
+            pages_state: dict = {"intersight-domains": {}}
+            store = SimpleNamespace(page_state=pages_state.get, save_page_state=pages_state.__setitem__)
             workbench = object.__new__(panels.Workbench)
             workbench.context = SimpleNamespace(host_vars_dir=Path(directory), store=store)
             workbench.state_key = "intersight-domains"
