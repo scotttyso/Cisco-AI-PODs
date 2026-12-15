@@ -985,6 +985,11 @@ class UploadTest(unittest.TestCase):
             workbench.path(target).parent.mkdir(parents=True)
             workbench.path(target).write_text("intersight: {}\n")
             self.assertIn(target, workbench.options())  # saving the file puts it back
+            required = "intersight/domains/profiles.ezai.yaml"
+            self.assertFalse(workbench.is_optional(required))
+            workbench.set_removed({required})
+            self.assertTrue(workbench.is_optional(required))  # removed required files stop being required
+            self.assertNotIn(required, workbench.options())
 
     def test_fibre_channel_checkbox_filters_dropdown_without_changing_saved_files(self):
         from types import SimpleNamespace

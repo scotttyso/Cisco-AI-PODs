@@ -427,7 +427,7 @@ class Workbench:
                     if self.upload_dir:
                         ui.button(icon="upload_file", on_click=self.upload_dialog).props("flat round").tooltip(
                             "Upload your own YAML file; it is saved with this page's files and deployed with them")
-                    if any(spec.optional for spec in self.specs.values()):
+                    if self.upload_dir or any(spec.optional for spec in self.specs.values()):
                         self.remove_button = ui.button(icon="delete", on_click=self.remove).props(
                             "flat round color=negative").tooltip(
                             "Delete the file and take it off this list; it is not deployed")
@@ -498,6 +498,10 @@ class Workbench:
     def saved_paths(self) -> dict[str, Path]:
         return {target: self.path(target) for target in self.specs}
 
+    def is_optional(self, target: str) -> bool:
+        """A file the page can run without: marked optional, or removed by the user while other files are saved."""
+        return self.specs[target].optional or target in self.removed()
+
     def removed(self) -> set[str]:
         """Default optional files the user deleted; they stay off the list (and come back if the file is saved)."""
         if not self.state_key:
@@ -535,7 +539,7 @@ class Workbench:
                 continue
             if self.path(target).is_file():
                 state = "saved"
-            elif spec.optional:
+            elif self.is_optional(target):
                 state = "optional, not deployed"
             else:
                 state = "required, not saved"
@@ -558,8 +562,10 @@ class Workbench:
     async def remove(self) -> None:
         target = self.selector.value
         spec, path = self.specs[target], self.path(target)
-        if not spec.optional:
-            ui.notify(f"{spec.title} is required by this page and cannot be removed", type="warning")
+        if not spec.optional and not any(other != target and other_path.is_file()
+                                         for other, other_path in self.saved_paths().items()):
+            ui.notify(f"{spec.title} is required by this page. Save another file first (for example an imported "
+                      "one) and then it can be removed.", type="warning")
             return
         if len(self.options()) <= 1:
             ui.notify("This is the only file on the list, so it stays", type="warning")
@@ -606,7 +612,7 @@ class Workbench:
         """Saved files, or the (pre-filled) example of required files not saved yet, so their secrets can be entered early."""
         models = []
         for target, path in self.saved_paths().items():
-            if not path.is_file() and self.specs[target].optional:
+            if not path.is_file() and self.is_optional(target):
                 continue
             try:
                 data = yaml.safe_load(path.read_text(encoding="utf-8") if path.is_file() else self.load(target)[0])
@@ -716,7 +722,7 @@ class Workbench:
         if not self.specs:
             return True
         target = self.selector.value
-        keep_out = (self.specs[target].optional and not self.path(target).is_file()
+        keep_out = (self.is_optional(target) and not self.path(target).is_file()
                     and await self.editor.get_value() == self.load(target)[0])
         if not keep_out and not await self.save(quiet=True):
             ui.notify("Fix the schema problems in the open file before running", type="negative")
@@ -727,7 +733,7 @@ class Workbench:
             problems.append("Save at least one variable file first.")
         for target, path in self.saved_paths().items():
             if not path.is_file():
-                if not self.specs[target].optional:
+                if not self.is_optional(target):
                     problems.append(f"{target}: not saved yet. Open it in the File list and Save.")
                 continue
             _unused_value, issues = await run.io_bound(validate_yaml, path.read_text(encoding="utf-8"), self.context.schema_path)
