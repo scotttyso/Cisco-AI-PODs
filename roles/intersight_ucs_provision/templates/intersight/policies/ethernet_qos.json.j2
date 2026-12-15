@@ -9,7 +9,7 @@
     "Moid": "{{ org_moids[organization].moid }}",
     "ObjectType": "organization.Organization"
   },
-  "Priority": "{{ item.priority | default('Bronze') }}",
+  "Priority": "{{ item.priority | default('Best Effort') }}",
   "RateLimit": {{ item.rate_limit | default(0) }},
 {% if item.tags | length > 0 %}
   "Tags": [

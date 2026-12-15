@@ -2,7 +2,7 @@
   "BaseProperties": {
     "Attribute": {{ ((item.search_parameters | default({})).get('attribute') | default('CiscoAvPair', true)) | tojson }},
     "BaseDn": {{ ((item.base_settings | default({})).get('base_dn') | default('DC=example,DC=com', true)) | tojson }},
-    "BindDn": {{ ((item.binding_parameters | default({})).get('bind_dn') | default('CN=Tyson Scott,OU=Administrators,DC=example,DC=com', true)) | tojson }},
+    "BindDn": {{ ((item.binding_parameters | default({})).get('bind_dn') | default('CN=Administrator,CN=Users,DC=example,DC=com', true)) | tojson }},
     "BindMethod": {{ ((item.binding_parameters | default({})).get('bind_method') | default('ConfiguredCredentials', true)) | tojson }},
     "Domain": {{ ((item.base_settings | default({})).get('domain') | default('example.com', true)) | tojson }},
     "EnableEncryption": {{ item.enable_encryption | default(false, true) | tojson }},

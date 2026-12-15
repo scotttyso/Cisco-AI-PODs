@@ -14,6 +14,8 @@ The format is based on Keep a Changelog.
 - Switch Control policies: the Unified Edge `enable_jumbo_frames` attribute is deployed (the template read `enable_jumbo_frame`), `disabled_mac_address_learning_vlans` is applied when `switching_mode_ethernet` is left at its `end-host` default, and Import Configuration reads the LLDP and STP settings (`enable_lldp`, `enable_stp`). Unified Edge policies never carry `switching_mode_ethernet`.
 - Ethernet Adapter policies with RoCE enabled use the schema defaults for `memory_regions`, `queue_pairs` and `resource_groups` instead of 0.
 - The `smtp` `server_family` schema default is now `UCSC2XX/4XX` (it was `All`, which the enum does not allow). The C885 only BIOS tokens (Redfish, not in the Intersight API) are marked `not_applicable` for the import.
+- VSAN policies: `fcoe_vlan` and `vsan_id` both fall back to 3096 when `vsan_id` is not set (the `fcoe_vlan` default failed without a `vsan_id`).
+- Policy template and schema defaults were aligned (firmware exclude flags, iSCSI boot authentication and DHCP vendor ID, iSCSI static target IQN examples, appliance port mode and FC port speed, Ethernet QoS priority, LDAP bind DN, IMC access inband VLAN).
 - The `ethernet_network_control` template defaults `lldp_enable_transmit` to false, matching the schema.
 
 ### Fixed

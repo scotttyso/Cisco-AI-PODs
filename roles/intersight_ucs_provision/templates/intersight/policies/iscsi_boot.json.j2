@@ -4,8 +4,8 @@
 {% else %}
 {% set _target = 'Static' %}
 {% endif %}
-  "AutoTargetvendorName": {% if _target == 'Auto' %}{{ item.dhcp_vendor_id_iqn | default('', true) | tojson }}{% else %}""{% endif %},
-{% if _target == 'Static' and item.authentication | default('blank') == 'chap' and item.password is defined and item.username is defined %}
+  "AutoTargetvendorName": {% if _target == 'Auto' %}{{ item.dhcp_vendor_id_iqn | default('iqn.1984-12.com.cisco:ucs000', true) | tojson }}{% else %}""{% endif %},
+{% if _target == 'Static' and item.authentication | default('none') == 'chap' and item.password is defined and item.username is defined %}
   "Chap": {
     "Password": "{{ sensitive_vars['iscsi_boot_password_' ~ item.password] }}",
     "ObjectType": "vnic.IscsiAuthProfile",
@@ -59,7 +59,7 @@
   "IscsiAdapterPolicy": null,
 {% endif %}
   "IscsiIpType": {{ item.ip_protocol | default('IPv4') | tojson }},
-{% if _target == 'Static' and item.authentication | default('blank') == 'mutual_chap' and item.password is defined and item.username is defined %}
+{% if _target == 'Static' and item.authentication | default('none') == 'mutual_chap' and item.password is defined and item.username is defined %}
   "MutualChap": {
     "Password": "{{ sensitive_vars['iscsi_boot_password_' ~ item.password] }}",
     "ObjectType": "vnic.IscsiAuthProfile",

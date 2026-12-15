@@ -35,7 +35,7 @@
 {% else %}
   "LinkAggregationPolicy": null,
 {% endif %}
-  "Mode": {{ item.mode | default('trunk', true) | tojson }},
+  "Mode": {{ item.mode | default('access', true) | tojson }},
   "ObjectType": "fabric.AppliancePcRole",
   "Parent": {
     "Moid": "{{ item.parent }}",

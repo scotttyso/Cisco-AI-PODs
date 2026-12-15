@@ -1,3 +1,4 @@
+{% set _vsan_id = item.vsan_id | default(3096) | int %}
 {
   "DefaultZoning": "{{ item.default_zoning | default('Disabled') }}",
   "FcNetworkPolicy": {
@@ -5,7 +6,7 @@
     "ObjectType": "fabric.FcNetworkPolicy"
   },
   "FcZoneSharingMode": "",
-  "FcoeVlan": {{ item.fcoe_vlan | default(item.vsan_id) | int }},
+  "FcoeVlan": {{ item.fcoe_vlan | default(_vsan_id) | int }},
   "Name": "{{ item.name | default('default') }}",
   "ObjectType": "fabric.Vsan",
   "Parent": {
@@ -30,6 +31,6 @@
 {% else %}
   "Tags": [],
 {% endif %}
-  "VsanId": {{ item.vsan_id | default(100) | int }},
+  "VsanId": {{ _vsan_id }},
   "VsanScope": "{{ item.vsan_scope | default('Uplink') }}"
 }
