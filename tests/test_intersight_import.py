@@ -213,22 +213,37 @@ class ImportTest(unittest.TestCase):
 
     def test_placement_replaces_the_page_files_or_adds_uploads(self):
         policies = {"ntp": [{"name": "NTP", "ntp_servers": ["a.example"]}], "snmp": [{"name": "SNMP"}]}
-        result = ii.Result(documents={"default": {"policies": policies}},
+        result = ii.Result(documents={"default": {"policies": policies, "pools": {"mac": [{"name": "M"}]}}},
                            system={"organizations": [{"name": "default"}]})
         route = ii.route_table(REPOSITORY, "domains")
         self.assertEqual(route[("policies", "ntp")], "intersight/domains/policies.ezai.yaml")
         replaced = {item.path: item for item in ii.place(result, "domains", True, "x", route)}
+        # snmp has no place in the example file but still goes to the page's policies file, not to uploads
         self.assertEqual(sorted(replaced), ["intersight/domains/policies.ezai.yaml",
-                                            "intersight/domains/uploads/import-default-policies.ezai.yaml",
-                                            "intersight/system.ezai.yaml"])
-        self.assertTrue(replaced["intersight/domains/policies.ezai.yaml"].replaces)
-        self.assertFalse(replaced["intersight/domains/uploads/import-default-policies.ezai.yaml"].replaces)
+                                            "intersight/domains/pools.ezai.yaml", "intersight/system.ezai.yaml"])
+        self.assertIn("SNMP", replaced["intersight/domains/policies.ezai.yaml"].text)
+        self.assertTrue(all(item.replaces for item in replaced.values()))
         added = {item.path for item in ii.place(result, "x-series", False, "x", ii.route_table(REPOSITORY, "x-series"))}
         self.assertEqual(added, {"intersight/servers/x-series/uploads/import-default-policies.ezai.yaml",
+                                 "intersight/servers/x-series/uploads/import-default-pools.ezai.yaml",
                                  "intersight/system/uploads/import-system.ezai.yaml"})
         self.assertEqual(ii.route_table(REPOSITORY, "x-series")[("policies", "storage")],
                          "intersight/servers/x-series/policies/storage.ezai.yaml")
+        standalone = ii.route_table(REPOSITORY, "standalone")
+        placed = {item.path for item in ii.place(result, "standalone", True, "x", standalone)}
+        self.assertIn("intersight/servers/standalone/policies/management.ezai.yaml", placed)
+        self.assertIn("intersight/servers/standalone/uploads/import-default-pools.ezai.yaml", placed)  # no pools file
 
+    def test_files_from_an_earlier_import_are_found(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory) / ii.UPLOADS["domains"]
+            folder.mkdir(parents=True)
+            (folder / "import-Common-policies.ezai.yaml").write_text("---\n# Imported from x on y.\n")
+            (folder / "import-mine.ezai.yaml").write_text("---\n# written by hand\n")
+            (folder / "import-new.ezai.yaml").write_text("---\n# Imported from x on y.\n")
+            found = ii.previous_imports(Path(directory), ["domains"], {f"{ii.UPLOADS['domains']}/import-new.ezai.yaml"})
+            self.assertEqual(found, [f"{ii.UPLOADS['domains']}/import-Common-policies.ezai.yaml"])
 
 if __name__ == "__main__":
     unittest.main()

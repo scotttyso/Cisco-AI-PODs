@@ -49,6 +49,7 @@ def import_form(handle) -> None:
     state = handle.state()
     session: dict = {"importer": None, "orgs": {}, "rows": [], "result": None}
     editors: dict[str, YamlEditor] = {}
+    stale: list[str] = []
     selectors: dict = {}
 
     def persist() -> None:
@@ -163,6 +164,13 @@ def import_form(handle) -> None:
         replace = mode.value == "replace"
         placements = ii.place(result, destination.value, replace, url.value,
                               ii.route_table(context.repository, destination.value))
+        stale.clear()
+        if replace:
+            pages = [destination.value] + (["system"] if result.system else [])
+            stale.extend(ii.previous_imports(context.host_vars_dir, pages, {item.path for item in placements}))
+            if stale:
+                ui.label("Files from an earlier import are deleted when you save, so nothing is defined twice: " +
+                         ", ".join(stale)).classes("muted text-xs")
         for placement in placements:
             exists = (context.host_vars_dir / placement.path).is_file()
             state_text = "replaces the saved file" if exists else "new file"
@@ -191,11 +199,18 @@ def import_form(handle) -> None:
                 return
         for path, text in texts.items():
             write_text(context.host_vars_dir / path, text)
+        deleted = list(stale)
+        for path in deleted:
+            (context.host_vars_dir / path).unlink(missing_ok=True)
         saved.clear()
         with saved:
             ui.label(f"Saved {len(texts)} file(s):").classes("text-sm")
             for path in texts:
                 ui.label(path).classes("muted text-xs break-all")
+            if deleted:
+                ui.label(f"Deleted {len(deleted)} file(s) from an earlier import:").classes("text-sm")
+                for path in deleted:
+                    ui.label(path).classes("muted text-xs break-all")
             ui.button("Reload to see them on the pages", icon="refresh", on_click=ui.navigate.reload).props("outline")
         ui.notify(f"Saved {len(texts)} file(s). Reload the page to see them on System, UCS Domains, and UCS Servers.",
                   type="positive", multi_line=True)
@@ -252,9 +267,9 @@ def import_form(handle) -> None:
                 "destination") in DESTINATIONS else "domains", label="Pools, policies, profiles, templates to").props(
                 "outlined dense").classes("min-w-72")
             mode = ui.radio(MODES, value=state.get("mode") if state.get("mode") in MODES else "replace").props("inline")
-        ui.label("Replace puts each type in the page file its default example uses (for example policies.ezai.yaml), "
-                 "overwriting that file; types without a file there go to the uploads folder. Files not listed below "
-                 "are not touched.").classes("muted text-xs")
+        ui.label("Replace puts the imported objects in the page's own files (for example policies.ezai.yaml), "
+                 "overwriting them, and deletes files an earlier import left in the uploads folder. Add keeps the "
+                 "default files and writes uploads. Files not listed below are not touched.").classes("muted text-xs")
         preview()
         ui.button("Save files", icon="save", on_click=save_files)
         saved = ui.column().classes("w-full gap-1")

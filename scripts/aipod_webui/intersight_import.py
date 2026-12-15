@@ -836,6 +836,41 @@ def route_table(repository: Path, page: str) -> dict[tuple[str, str], str]:
     return table
 
 
+# Where a type with no file of its own goes when a page has several files for a category.
+CATEGORY_HOME = {("x-series", "policies"): "management.ezai.yaml", ("standalone", "policies"): "management.ezai.yaml"}
+
+
+def category_files(route: dict, page: str) -> dict[str, str]:
+    """category -> the page file that takes types the page's examples have no file for (its only file for the
+    category, or the preferred one)."""
+    files: dict[str, list[str]] = {}
+    for (category, _key), target in route.items():
+        files.setdefault(category, [])
+        if target not in files[category]:
+            files[category].append(target)
+    homes = {}
+    for category, targets in files.items():
+        preferred = [target for target in targets if target.endswith("/" + CATEGORY_HOME.get((page, category), "-"))]
+        homes[category] = (preferred or targets)[0]
+    return homes
+
+
+def previous_imports(host_vars_dir: Path, pages: list[str], keep: set[str]) -> list[str]:
+    """Files an earlier import left in the pages' uploads folders (recognised by their header), not in ``keep``."""
+    found = []
+    for page in pages:
+        folder = Path(host_vars_dir) / UPLOADS[page]
+        for path in sorted(folder.glob("import-*.ezai.yaml")) if folder.is_dir() else []:
+            relative = f"{UPLOADS[page]}/{path.name}"
+            try:
+                head = path.read_text(encoding="utf-8")[:200]
+            except OSError:
+                continue
+            if relative not in keep and "# Imported from" in head:
+                found.append(relative)
+    return found
+
+
 @dataclass
 class Placement:
     path: str
@@ -846,18 +881,21 @@ class Placement:
 def place(result: Result, page: str, replace: bool, source: str, route: dict | None = None,
           stamp: str = "") -> list[Placement]:
     """Where each imported object goes. With ``replace`` the page's own files (the ones its default examples fill)
-    receive the objects of their types and are replaced; everything else, and every object when ``replace`` is off,
-    goes to one file per organization and category in the page's uploads folder. Organizations and resource groups
-    belong to the System page."""
+    receive the objects of their types and are replaced (a type with no file of its own goes to the page's file for
+    its category); every object goes to one file per organization and category in the page's uploads folder when
+    ``replace`` is off or the page has no file for the category. Organizations and resource groups belong to the
+    System page."""
     route = route or {}
+    homes = category_files(route, page)
     configure: dict[str, dict] = {}
     for org, categories in result.documents.items():
         for category, types in categories.items():
             for key, items in types.items():
-                target = route.get((category, key)) if replace else None
+                target = (route.get((category, key)) or homes.get(category)) if replace else None
                 target = target or f"{UPLOADS[page]}/{file_name(org, category)}"
                 configure.setdefault(target, {}).setdefault(org, {}).setdefault(category, {})[key] = items
-    files = [(path, content, None, path in route.values()) for path, content in configure.items()]
+    files = [(path, content, None, path in homes.values() or path in route.values())
+             for path, content in configure.items()]
     if result.system:
         system_path = SYSTEM_FILE if replace else f"{UPLOADS['system']}/import-system.ezai.yaml"
         files.append((system_path, None, result.system, replace))
