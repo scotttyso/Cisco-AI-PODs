@@ -6,6 +6,8 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.1.70] - 2026-12-15
+
 ### Changed
 - A required file on a Variables list (for example profiles.ezai.yaml) can now be deleted and taken off the list once another file is saved (for example an imported one). The page then no longer requires it, and the restore button brings it back.
 

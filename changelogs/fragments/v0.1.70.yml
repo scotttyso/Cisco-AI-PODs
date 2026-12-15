@@ -1,0 +1,6 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.70 - A required Variables file can be removed once another file is saved
+
+minor_changes:
+  - A required file on a Variables list (for example profiles.ezai.yaml) can be deleted and taken off the list once another file is saved, for example an imported one; the restore button brings it back
