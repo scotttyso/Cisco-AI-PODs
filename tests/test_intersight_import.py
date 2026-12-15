@@ -129,7 +129,7 @@ class ImportTest(unittest.TestCase):
         self.assertIs(entry["name_prefix"], False)
         self.assertNotIn("tags", item)  # this variant of the schema does not accept tags
         self.assertEqual(result.warnings, [])
-        self.assertEqual(ii.validate(self.model, ii.render("default", "policies", {"vlan": [item]}, "x")), [])
+        self.assertEqual(ii.validate(self.model, ii.render({"default": {"policies": {"vlan": [item]}}}, None, "x")), [])
 
     def test_vnic_settings_that_are_disabled_are_not_imported(self):
         policy = {"Moid": "l1", "Name": "LCP", "Organization": ORG, "TargetPlatform": "FIAttached"}
@@ -168,15 +168,66 @@ class ImportTest(unittest.TestCase):
         self.assertIsNone(ii.match_option("boot.Usb", options))
 
     def test_rendered_file_is_yaml_under_the_organization(self):
-        text = ii.render("default", "policies", {"ntp": [{"name": "NTP", "ntp_servers": ["0.pool.ntp.org"]}]}, "intersight.com")
+        text = ii.render({"default": {"policies": {"ntp": [{"name": "NTP", "ntp_servers": ["0.pool.ntp.org"]}]}}},
+                         None, "intersight.com")
         data = yaml.safe_load(text)
         self.assertEqual(data["intersight"]["configure"]["default"]["policies"]["ntp"][0]["name"], "NTP")
         self.assertEqual(ii.file_name("my org.1", "pools"), "import-my_org_1-pools.ezai.yaml")
         self.assertEqual(ii.validate(self.model, text), [])
 
     def test_invalid_attribute_is_reported_by_validation(self):
-        text = ii.render("default", "policies", {"ntp": [{"name": "NTP", "not_in_schema": 1}]}, "intersight.com")
+        text = ii.render({"default": {"policies": {"ntp": [{"name": "NTP", "not_in_schema": 1}]}}}, None, "intersight.com")
         self.assertTrue(ii.validate(self.model, text))
+
+    def test_tags_are_left_out_unless_requested(self):
+        policy = {"Moid": "p1", "Name": "NTP", "NtpServers": ["0.pool.ntp.org"], "Organization": ORG,
+                  "Tags": [{"Key": "Module", "Value": "easy-imm"}]}
+        importer = self.importer({"ntp/Policies": [policy]})
+        rows = importer.discover(ORG, [("policies", "ntp")])
+        self.assertNotIn("tags", importer.run(rows, include_tags=False).documents["default"]["policies"]["ntp"][0])
+        self.assertEqual(importer.run(rows).documents["default"]["policies"]["ntp"][0]["tags"],
+                         [{"key": "Module", "value": "easy-imm"}])
+
+    def test_organizations_and_resource_groups_are_imported_for_the_system_page(self):
+        org = {"Moid": "org-1", "Name": "default", "Description": "Default org",
+               "ResourceGroups": [stub("rg", "resource.Group", "resource/Groups")],
+               "SharedWithResources": [stub("org-2", "organization.Organization", "organization/Organizations")]}
+        group = {"Moid": "rg", "Name": "Prod", "Description": "", "Qualifier": "Allow-Selectors",
+                 "Organizations": [{"Moid": "org-1"}],
+                 "Selectors": [{"Selector": "/api/v1/asset/DeviceRegistrations?$filter=(Moid in ('t1', 't2'))"},
+                               {"Selector": "/api/v1/compute/Blades?$filter=Tags/any(t:t/Key eq 'x')"}]}
+        targets = [{"Moid": "x1", "Name": "fi-a", "RegisteredDevice": {"Moid": "t1"}},
+                   {"Moid": "x2", "Name": "fi-b", "RegisteredDevice": {"Moid": "t2"}}]
+        singles = {"rg": {"Moid": "rg", "Name": "Prod"}, "org-2": {"Moid": "org-2", "Name": "shared"}}
+        importer = self.importer({"organization/Organizations": [org], "resource/Groups": [group],
+                                  "asset/Targets": targets}, singles)
+        rows = importer.discover(ORG, [("system", "organizations"), ("system", "resource_groups")])
+        result = importer.run(rows)
+        self.assertEqual(result.system["organizations"], [{"name": "default", "description": "Default org",
+                                                           "organizations_to_share_with": ["shared"],
+                                                           "resource_groups": ["Prod"]}])
+        self.assertEqual(result.system["resource_groups"], [{"name": "Prod", "resources": {"targets": ["fi-a", "fi-b"]}}])
+        self.assertTrue(any("membership rule" in warning for warning in result.warnings))
+        text = ii.render({}, result.system, "x")
+        self.assertEqual(ii.validate(self.model, text), [])
+
+    def test_placement_replaces_the_page_files_or_adds_uploads(self):
+        result = ii.Result(documents={"default": {"policies": {"ntp": [{"name": "NTP", "ntp_servers": ["a.example"]}],
+                                                              "snmp": [{"name": "SNMP"}]}}},
+                           system={"organizations": [{"name": "default"}]})
+        route = ii.route_table(REPOSITORY, "domains")
+        self.assertEqual(route[("policies", "ntp")], "intersight/domains/policies.ezai.yaml")
+        replaced = {item.path: item for item in ii.place(result, "domains", True, "x", route)}
+        self.assertEqual(sorted(replaced), ["intersight/domains/policies.ezai.yaml",
+                                            "intersight/domains/uploads/import-default-policies.ezai.yaml",
+                                            "intersight/system.ezai.yaml"])
+        self.assertTrue(replaced["intersight/domains/policies.ezai.yaml"].replaces)
+        self.assertFalse(replaced["intersight/domains/uploads/import-default-policies.ezai.yaml"].replaces)
+        added = {item.path for item in ii.place(result, "x-series", False, "x", ii.route_table(REPOSITORY, "x-series"))}
+        self.assertEqual(added, {"intersight/servers/x-series/uploads/import-default-policies.ezai.yaml",
+                                 "intersight/system/uploads/import-system.ezai.yaml"})
+        self.assertEqual(ii.route_table(REPOSITORY, "x-series")[("policies", "storage")],
+                         "intersight/servers/x-series/policies/storage.ezai.yaml")
 
 
 if __name__ == "__main__":

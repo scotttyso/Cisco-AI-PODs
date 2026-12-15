@@ -6,6 +6,13 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- Import Configuration can import Intersight organizations and resource groups (with their targets) for System (Orgs), and saves the result as the page's own files: **Replace the page's default files** puts each type in the file its default example uses on System (Orgs), UCS Domains, UCS Servers - X-Series, or UCS Servers - Standalone, and **Add as uploaded files** keeps the defaults. The generated files are reviewed in schema-aware editors (hover help and completion) and saved with **Save files**.
+- Import Configuration has an **Import tags** switch, off by default, because the automation adds its own tags.
+
+### Changed
+- Import Configuration now generates and previews the files first and writes them only when you select **Save files**.
+
 ### Fixed
 - The collection certification checks (`ansible-test sanity` on ansible-core 2.16 and 2.20) pass again: the CIMC login, user-management, and OIDC helper modules import `cryptography` and `requests` optionally so `ansible-doc` can load the plugins, the Python 2 boilerplate ansible-core 2.16 requires was added, lint findings were fixed, and `automation-appliance/openshift/clone-rbac.yaml` is now a single `List` document (apply it with `oc apply -f` as before).
 

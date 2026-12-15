@@ -17,6 +17,10 @@ from pathlib import Path
 import yaml
 
 CATEGORIES = {"pools": "Pools", "policies": "Policies", "profiles": "Profiles", "templates": "Templates"}
+# Organizations and resource groups (intersight.system) are imported alongside the configure categories.
+SYSTEM_TYPES = {"organizations": ("Organizations", "organization/Organizations"),
+                "resource_groups": ("Resource Groups", "resource/Groups")}
+UI_CATEGORIES = {"system": "System", **CATEGORIES}
 API_ROOT = "/api/v1/"
 API = "x-intersight-api"
 STUB_KEYS = {"ClassId", "ObjectType", "Moid", "link", "Selector"}
@@ -256,6 +260,10 @@ class SchemaModel:
                 label = (prop.get("title") or key).split(" - ")
                 result.append(ImportType(category, key, label[1] if len(label) > 1 else key.replace("_", " ").title(),
                                          uri, EXTRA_FILTERS.get((category, key), ""), definition.split("/")[-1]))
+        for key, (label, uri) in SYSTEM_TYPES.items():
+            prop = self.defs["intersight.system"]["properties"][key]
+            result.append(ImportType("system", key, label, uri, "",
+                                     prop["items"]["$ref"].split("/")[-1]))
         return result
 
 
@@ -264,6 +272,7 @@ class SchemaModel:
 @dataclass
 class Result:
     documents: dict[str, dict] = field(default_factory=dict)
+    system: dict[str, list] = field(default_factory=dict)
     counts: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
@@ -278,6 +287,7 @@ class Importer:
         self.validators: dict = {}
         self.org_names: dict[str, str] = {}
         self.warnings: list[str] = []
+        self.include_tags = True
 
     # ------------------------------------------------------------------------------------------------ discovery
     def organizations(self) -> list[dict]:
@@ -291,6 +301,9 @@ class Importer:
         rows = []
         for category, key in selected:
             kind = self.types[(category, key)]
+            if category == "system":
+                rows += self.discover_system(org, kind, contains)
+                continue
             filters = [f"Organization/Moid eq '{org['Moid']}'"]
             if kind.filter:
                 filters.append(kind.filter)
@@ -308,10 +321,29 @@ class Importer:
                              "label": kind.label, "name": item.get("Name", ""), "moid": item["Moid"]})
         return sorted(rows, key=lambda row: (row["org"].lower(), row["category"], row["label"], row["name"].lower()))
 
+    def discover_system(self, org: dict, kind: ImportType, contains: str) -> list[dict]:
+        """The organization itself, or the resource groups assigned to it."""
+        try:
+            if kind.key == "organizations":
+                found = self.api.list(kind.uri, f"Moid eq '{org['Moid']}'", select="Name,Moid")
+            else:
+                found = [item for item in self.api.list(kind.uri, select="Name,Moid,Organizations")
+                         if org["Moid"] in {entry.get("Moid") for entry in item.get("Organizations") or []}]
+        except ImportProblem as error:
+            if error.status in (0, 401):
+                raise
+            self.warnings.append(f"{kind.label}: cannot be read ({error})")
+            return []
+        if contains:
+            found = [item for item in found if contains.lower() in item.get("Name", "").lower()]
+        return [{"org": org["Name"], "org_moid": org["Moid"], "category": "system", "type": kind.key,
+                 "label": kind.label, "name": item.get("Name", ""), "moid": item["Moid"]} for item in found]
+
     # ------------------------------------------------------------------------------------------------ import
-    def run(self, rows: list[dict]) -> Result:
+    def run(self, rows: list[dict], include_tags: bool = True) -> Result:
         """Fetch and convert the chosen objects; one document per organization."""
         self.warnings = []
+        self.include_tags = include_tags
         result = Result()
         groups: dict[tuple[str, str, str], list[dict]] = {}
         for row in rows:
@@ -333,10 +365,15 @@ class Importer:
                     items.append(order(item))
             if not items:
                 continue
+            items.sort(key=lambda item: str(item.get("name") or json.dumps(item, sort_keys=True)))
+            if category == "system":
+                known = result.system.setdefault(key, [])
+                known += [item for item in items if item.get("name") not in {entry.get("name") for entry in known}]
+                result.counts[f"system/{key}"] = len(known)
+                continue
             if not ORG_KEY.match(org):
                 self.warnings.append(f"Organization name {org!r} is not valid in the schema; its objects were skipped")
                 continue
-            items.sort(key=lambda item: str(item.get("name") or json.dumps(item, sort_keys=True)))
             section = result.documents.setdefault(org, {}).setdefault(category, {})
             section[key] = items
             result.counts[f"{org}/{category}/{key}"] = len(items)
@@ -420,6 +457,8 @@ class Importer:
         return name
 
     def names_cached(self, stub: dict, select: str = "Name,Organization") -> dict:
+        if stub.get("ObjectType", "").split(".")[0] in ("organization", "resource"):
+            select = "Name"  # these have no Organization property
         key = (stub["Moid"], select)
         if key not in self.name_cache:
             self.name_cache[key] = (self.api.get(stub["link"], {"$select": f"{select},Moid"})
@@ -504,6 +543,12 @@ class Importer:
         """Adds the values the schema derives from other objects (policy buckets of the two switch profiles, the
         template a profile follows, the claimed device's serial number)."""
         obj = dict(obj)
+        if kind.category == "system":
+            if kind.key == "organizations":
+                obj["organizations_to_share_with"] = obj.get("SharedWithResources") or []
+            else:
+                obj["resources"] = self.group_members(obj)
+            return obj
         key = (kind.category, kind.key)
         obj["names"] = [obj.get("Name")]  # port policies list their names
         if kind.category == "templates":
@@ -536,6 +581,36 @@ class Importer:
                 target["serial_number"] = assigned["Serial"]
             obj["targets"] = [target]
         return obj
+
+    def group_members(self, group: dict) -> dict:
+        """Targets and sub-targets a resource group lists by id. Groups that hold everything (Allow-All) have no list,
+        and rules the schema cannot express (license tiers, other filters) are reported."""
+        if group.get("Qualifier") == "Allow-All":
+            return {}
+        # path of the selector -> (endpoint listing the members, their name, the member id property, schema location)
+        sources = {"asset/DeviceRegistrations": ("asset/Targets", "Name", "RegisteredDevice/Moid", ("targets",)),
+                   "compute/Blades": ("compute/Blades", "Serial", "Moid", ("sub_targets", "blades")),
+                   "compute/RackUnits": ("compute/RackUnits", "Serial", "Moid", ("sub_targets", "rackmounts"))}
+        members: dict = {}
+        for selector in group.get("Selectors") or []:
+            text = selector.get("Selector", "")
+            found = re.match(r"/api/v1/([\w/]+)\?\$filter=\(?Moid in \(([^)]*)\)", text)
+            source = sources.get(found.group(1)) if found else None
+            if not source:
+                self.warnings.append(f"Resource group {group.get('Name')}: a membership rule the schema cannot "
+                                     f"express was not imported ({text[:90]})")
+                continue
+            uri, select, id_property, destination = source
+            moids = re.findall(r"'([^']+)'", found.group(2))
+            names = []
+            for start in range(0, len(moids), CHUNK):
+                query = f"{id_property} in (%s)" % ",".join(f"'{moid}'" for moid in moids[start:start + CHUNK])
+                names += [item[select] for item in self.api.list(uri, query, select=select) if item.get(select)]
+            if names:
+                holder = members.setdefault(destination[0], {}) if len(destination) > 1 else members
+                key = destination[-1]
+                holder[key] = sorted({*holder.get(key, []), *names})
+        return members
 
     def convert(self, obj: dict, node, org_moid: str, path: str, skipped: set, top: bool = False,
                 hint: str | None = None) -> dict:
@@ -590,6 +665,8 @@ class Importer:
     def extract(self, name: str, raw: dict, prop: dict, obj: dict, org_moid: str, path: str):
         api = raw.get(API) or prop.get(API) or ""
         kind = prop["kind"]
+        if name == "tags" and not self.include_tags:
+            return None
         if api.startswith("$pbucket:"):
             wanted = squash(api.split(":")[1])
             names = [self.name_of(stub, org_moid) for stub in obj.get("PolicyBucket") or []
@@ -714,23 +791,78 @@ class Indented(yaml.SafeDumper):
         return super().increase_indent(flow, False)
 
 
-def render(org: str, category: str, content: dict, source: str, stamp: str = "") -> str:
-    """One YAML file for an organization and category."""
+def render(configure: dict, system: dict | None, source: str, stamp: str = "") -> str:
+    """One YAML file: ``configure`` is {organization: {category: {type: [items]}}}, ``system`` the organizations and
+    resource groups."""
     stamp = stamp or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    document = {"intersight": {"configure": {org: {category: content}}}}
-    header = (f"---\n# Imported from {source} on {stamp}.\n# Organization: {org}. Attributes equal to the schema default "
-              "are not listed.\n# Secrets (passwords, keys) are never returned by Intersight; set them in the vault.\n")
-    return header + yaml.dump(document, Dumper=Indented, sort_keys=False, default_flow_style=False, width=120,
-                              allow_unicode=True)
+    body: dict = {}
+    if configure:
+        body["configure"] = {org: configure[org] for org in sorted(configure)}
+    if system:
+        body["system"] = system
+    header = (f"---\n# Imported from {source} on {stamp}.\n# Attributes equal to the schema default are not listed.\n"
+              "# Secrets (passwords, keys) are never returned by Intersight; set them in the vault.\n")
+    return header + yaml.dump({"intersight": body}, Dumper=Indented, sort_keys=False, default_flow_style=False,
+                              width=120, allow_unicode=True)
 
 
 def file_name(org: str, category: str) -> str:
     return "import-%s-%s.ezai.yaml" % (re.sub(r"[^A-Za-z0-9_-]+", "_", org).strip("_") or "org", category)
 
 
-def documents(result: Result, source: str) -> dict[str, str]:
-    return {file_name(org, category): render(org, category, content, source)
-            for org, categories in result.documents.items() for category, content in categories.items()}
+# The Intersight pages an import can feed. Each has the example folder its default files come from and the uploads
+# folder (below host_vars) for everything those files have no place for.
+PAGES = {"system": "System (Orgs)", "domains": "UCS Domains", "x-series": "UCS Servers - X-Series",
+         "standalone": "UCS Servers - Standalone"}
+PAGE_EXAMPLES = {"domains": "domains", "x-series": "servers/x-series", "standalone": "servers/standalone"}
+UPLOADS = {"system": "intersight/system/uploads", "domains": "intersight/domains/uploads",
+           "x-series": "intersight/servers/x-series/uploads", "standalone": "intersight/servers/standalone/uploads"}
+SYSTEM_FILE = "intersight/system.ezai.yaml"
+
+
+def route_table(repository: Path, page: str) -> dict[tuple[str, str], str]:
+    """(category, type) -> the saved file of ``page`` whose example file holds that type, for example
+    ("policies", "ntp") -> intersight/domains/policies.ezai.yaml."""
+    root = Path(repository) / "examples/intersight"
+    table: dict[tuple[str, str], str] = {}
+    for path in sorted((root / PAGE_EXAMPLES[page]).rglob("*.ezai.yaml")):
+        target = "intersight/" + path.relative_to(root).as_posix()
+        for document in yaml.safe_load_all(path.read_text(encoding="utf-8")):
+            configure = ((document or {}).get("intersight") or {}).get("configure") or {}
+            for categories in configure.values():
+                for category, types in (categories or {}).items():
+                    for key in types or {}:
+                        table[(category, key)] = target
+    return table
+
+
+@dataclass
+class Placement:
+    path: str
+    text: str
+    replaces: bool
+
+
+def place(result: Result, page: str, replace: bool, source: str, route: dict | None = None,
+          stamp: str = "") -> list[Placement]:
+    """Where each imported object goes. With ``replace`` the page's own files (the ones its default examples fill)
+    receive the objects of their types and are replaced; everything else, and every object when ``replace`` is off,
+    goes to one file per organization and category in the page's uploads folder. Organizations and resource groups
+    belong to the System page."""
+    route = route or {}
+    configure: dict[str, dict] = {}
+    for org, categories in result.documents.items():
+        for category, types in categories.items():
+            for key, items in types.items():
+                target = route.get((category, key)) if replace else None
+                target = target or f"{UPLOADS[page]}/{file_name(org, category)}"
+                configure.setdefault(target, {}).setdefault(org, {}).setdefault(category, {})[key] = items
+    files = [(path, content, None, path in route.values()) for path, content in configure.items()]
+    if result.system:
+        system_path = SYSTEM_FILE if replace else f"{UPLOADS['system']}/import-system.ezai.yaml"
+        files.append((system_path, None, result.system, replace))
+    return [Placement(path, render(content or {}, system, source, stamp), replaces)
+            for path, content, system, replaces in sorted(files, key=lambda item: item[0])]
 
 
 def validate(model: SchemaModel, text: str) -> list[str]:

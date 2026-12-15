@@ -22,19 +22,33 @@ Intersight GUI under this automation. Nothing is changed in Intersight.
 
 1. Enter the Intersight API key ID and secret key (they are stored in the vault) and select
    **Connect and load organizations**. The Intersight URL defaults to the one used on Claim Targets.
-2. Select the organizations, then the pool, policy, profile, and template types to look for. **All** and **None**
-   change a whole category. Optionally enter text the name must contain.
+2. Select the organizations, then the system objects (organizations and resource groups), pools, policies, profiles,
+   and templates to look for. **All** and **None** change a whole category. Optionally enter text the name must
+   contain. **Import tags** is off by default: the automation adds its own tags, so they do not need to be defined.
 3. Select **Find configuration**. Every object found is listed and selected.
-4. Uncheck what you do not want, choose where to save the files, and select **Import selected**.
-5. Review each generated file. A schema check runs on every file and reports anything the schema rejects.
-6. Reload the page and open the destination page (UCS Domains or UCS Servers). The files appear in its Variables
-   list as `uploads/import-<organization>-<category>.ezai.yaml` and are validated and deployed with that page.
+4. Uncheck what you do not want and select **Import selected**.
+5. Under **Save to the Intersight pages**, choose the page for the pools, policies, profiles, and templates (UCS
+   Domains, UCS Servers - X-Series, or UCS Servers - Standalone) and how to save them. Organizations and resource
+   groups always go to System (Orgs).
+   - **Replace the page's default files** puts each type in the page file its default example uses, for example
+     `policies.ezai.yaml`, `pools.ezai.yaml`, `templates.ezai.yaml` and `profiles.ezai.yaml` on UCS Domains, and
+     overwrites that file. Types with no file on the page go to the page's uploads folder.
+   - **Add as uploaded files** keeps the default files and writes one `import-<organization>-<category>.ezai.yaml`
+     per organization and category to the uploads folder.
+6. Review each generated file in its editor. It has the same schema help as the other Intersight pages (hover for
+   descriptions, Ctrl+Space for completion), a schema check result, and can be edited before saving.
+7. Select **Save files**, then **Reload** so System, UCS Domains, and UCS Servers show the saved files in their
+   Variables lists. They are validated and deployed with that page.
 
 ### Guidelines
 
-- Choose the destination that matches what you imported: domain and chassis objects belong on UCS Domains; server
-  objects belong on UCS Servers (X-Series or Standalone).
-- One file is written for each organization and category. Importing again replaces the same file names.
+- Choose the page that matches what you imported: domain and chassis objects belong on UCS Domains; server objects
+  belong on UCS Servers (X-Series or Standalone).
+- Replacing overwrites the saved file. Use the restore button in the page's Variables toolbar to bring back the
+  repository example.
+- Resource groups are imported with their targets (and blade or rack-mount serial numbers) when Intersight lists
+  them by id. Groups that hold everything (the default group) or use other rules, such as license tiers, are
+  written without a list and the rule is reported.
 - Policies from a shared organization are not copied; import the shared organization too, or keep them in Intersight
   and reference them as `organization/name`.
 - Review the result before deploying. Settings that the schema cannot express are reported as warnings.

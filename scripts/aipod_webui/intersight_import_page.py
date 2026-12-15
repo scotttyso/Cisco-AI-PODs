@@ -1,17 +1,21 @@
-"""Compute > Intersight > Import Configuration: choose organizations and object types, then write schema YAML files."""
+"""Compute > Intersight > Import Configuration: choose organizations and object types, review the schema YAML, then
+save it as the files of the System, UCS Domains, or UCS Servers page."""
 
 from __future__ import annotations
 
+import yaml
 from nicegui import run, ui
 
 from . import intersight_import as ii
 from .custom_pages import card
 from .panels import CredentialsPanel, write_text
 from .vault import VaultError
+from .yaml_editor import YamlEditor
 
-DESTINATIONS = {"intersight/domains/uploads": "UCS Domains",
-                "intersight/servers/x-series/uploads": "UCS Servers - X-Series",
-                "intersight/servers/standalone/uploads": "UCS Servers - Standalone"}
+# Pools, policies, profiles, and templates go to one of these pages; organizations and resource groups always go to
+# System (Orgs).
+DESTINATIONS = {page: title for page, title in ii.PAGES.items() if page != "system"}
+MODES = {"replace": "Replace the page's default files", "upload": "Add as uploaded files (keep the default files)"}
 COLUMNS = [
     {"name": "org", "label": "Organization", "field": "org", "align": "left", "sortable": True},
     {"name": "category", "label": "Category", "field": "category_title", "align": "left", "sortable": True},
@@ -43,14 +47,16 @@ def import_form(handle) -> None:
     model = schema_model(context.schema_path)
     catalog = model.catalog()
     state = handle.state()
-    session: dict = {"importer": None, "orgs": {}, "rows": []}
+    session: dict = {"importer": None, "orgs": {}, "rows": [], "result": None}
+    editors: dict[str, YamlEditor] = {}
     selectors: dict = {}
 
     def persist() -> None:
         handle.save_state({"api_uri": (url.value or "").strip().rstrip("/") or "https://intersight.com",
                            "organizations": list(organizations.value or []),
                            "types": {category: list(select.value or []) for category, select in selectors.items()},
-                           "contains": (contains.value or "").strip(), "destination": destination.value})
+                           "contains": (contains.value or "").strip(), "destination": destination.value,
+                           "mode": mode.value, "include_tags": bool(include_tags.value)})
 
     # ------------------------------------------------------------------ actions
     def message(text: str, kind: str = "negative") -> None:
@@ -107,13 +113,13 @@ def import_form(handle) -> None:
         finally:
             find_button.enable()
         for row in rows:
-            row["category_title"] = ii.CATEGORIES[row["category"]]
+            row["category_title"] = ii.UI_CATEGORIES[row["category"]]
         session["rows"] = rows
         table.rows = rows
         table.selected = list(rows)
         table.visible = bool(rows)
         table.update()
-        results.clear()
+        notes.clear()
         found.set_text(f"Found {len(rows)} objects." if rows else "Nothing matched.")
         if rows:
             import_button.enable()
@@ -127,40 +133,72 @@ def import_form(handle) -> None:
             message("Select at least one object to import.", "warning")
             return
         import_button.disable()
-        results.clear()
+        notes.clear()
         try:
-            outcome = await run.io_bound(importer.run, chosen)
+            outcome = await run.io_bound(importer.run, chosen, bool(include_tags.value))
         except ii.ImportProblem as error:
             message(str(error))
             return
         finally:
             import_button.enable()
-        files = ii.documents(outcome, url.value)
-        target = context.host_vars_dir / destination.value
-        written = []
-        for name, text in files.items():
-            write_text(target / name, text)
-            written.append(name)
-        with results:
-            if not files:
-                ui.label("Nothing was written: no object produced configuration.").classes("muted")
-            for name, text in files.items():
-                with ui.expansion(f"{name} ({destination.value}/)", icon="description").classes("w-full env-card"):
-                    problems = await run.io_bound(ii.validate, model, text)
-                    if problems:
-                        ui.label("Schema check found problems - review before deploying:").classes("text-sm")
-                        for problem in problems:
-                            ui.label(problem).classes("muted text-xs")
-                    else:
-                        ui.label("Schema check passed.").classes("text-sm")
-                    ui.code(text, language="yaml").classes("w-full")
+        session["result"] = outcome
+        with notes:
             for warning in outcome.warnings:
                 with ui.row().classes("items-center gap-2 no-wrap"):
                     ui.icon("warning").style("color:var(--muted)")
                     ui.label(warning).classes("muted text-sm")
-        if written:
-            ui.notify(f"Wrote {len(written)} file(s) to {destination.value}. Reload to see them on "
-                      f"{DESTINATIONS[destination.value]}.", type="positive", multi_line=True)
+        empty = not (outcome.documents or outcome.system)
+        save_card.set_visibility(not empty)
+        if empty:
+            message("No object produced configuration.", "warning")
+        preview.refresh()
+
+    @ui.refreshable
+    async def preview() -> None:
+        """The files the import would write, each in a schema-aware editor so they can be reviewed and changed."""
+        editors.clear()
+        result = session["result"]
+        if result is None:
+            return
+        replace = mode.value == "replace"
+        placements = ii.place(result, destination.value, replace, url.value,
+                              ii.route_table(context.repository, destination.value))
+        for placement in placements:
+            exists = (context.host_vars_dir / placement.path).is_file()
+            state_text = "replaces the saved file" if exists else "new file"
+            problems = await run.io_bound(ii.validate, model, placement.text)
+            with ui.expansion(f"{placement.path} - {state_text}", icon="description",
+                              value=len(placements) <= 3).classes("w-full env-card"):
+                ui.label("Schema check passed." if not problems else
+                         "Schema check found problems - review before deploying:").classes("text-sm")
+                for problem in problems:
+                    ui.label(problem).classes("muted text-xs")
+                ui.label("Hover for field descriptions, Ctrl+Space for completion. Changes made here are saved.").classes(
+                    "muted text-xs")
+                editors[placement.path] = YamlEditor(placement.text, context.schema_uri, height="420px")
+
+    async def save_files() -> None:
+        if not editors:
+            message("Import first.", "warning")
+            return
+        texts = {}
+        for path, editor in editors.items():
+            texts[path] = await editor.get_value()
+            try:
+                yaml.safe_load(texts[path])
+            except yaml.YAMLError as error:
+                message(f"{path} is not valid YAML: {error}")
+                return
+        for path, text in texts.items():
+            write_text(context.host_vars_dir / path, text)
+        saved.clear()
+        with saved:
+            ui.label(f"Saved {len(texts)} file(s):").classes("text-sm")
+            for path in texts:
+                ui.label(path).classes("muted text-xs break-all")
+            ui.button("Reload to see them on the pages", icon="refresh", on_click=ui.navigate.reload).props("outline")
+        ui.notify(f"Saved {len(texts)} file(s). Reload the page to see them on System, UCS Domains, and UCS Servers.",
+                  type="positive", multi_line=True)
 
     # ------------------------------------------------------------------ account
     with card("Intersight account", "Configuration is read from this account with the API key below; nothing is changed "
@@ -178,7 +216,7 @@ def import_form(handle) -> None:
               icon="filter_alt"):
         organizations = ui.select([], value=[], label="Organizations", multiple=True, with_input=True).props(
             "outlined dense use-chips").classes("w-full")
-        for category, title in ii.CATEGORIES.items():
+        for category, title in ii.UI_CATEGORIES.items():
             options = {item.key: item.label for item in catalog if item.category == category}
             if not options:
                 continue
@@ -191,6 +229,9 @@ def import_form(handle) -> None:
                 ui.button("None", on_click=lambda select=selectors[category]: select.set_value([])).props("flat dense")
         contains = ui.input("Name contains (optional)", value=state.get("contains", "")).props(
             "outlined dense clearable").classes("w-full")
+        include_tags = ui.switch("Import tags", value=bool(state.get("include_tags", False))).tooltip(
+            "Tags are left out by default: the automation adds its own tags to everything it deploys, so they do not "
+            "need to be defined in the files")
         with ui.row().classes("items-center gap-3"):
             find_button = ui.button("Find configuration", icon="search", on_click=find)
             found = ui.label().classes("muted text-sm")
@@ -200,16 +241,27 @@ def import_form(handle) -> None:
                         "schema default and attributes the schema does not define are left out.", icon="download"):
         table = ui.table(columns=COLUMNS, rows=[], row_key="moid", selection="multiple", pagination=15).classes("w-full")
         table.visible = False
+        import_button = ui.button("Import selected", icon="file_download", on_click=import_selected)
+        import_button.disable()
+        notes = ui.column().classes("w-full gap-1")
+
+    with card("Save to the Intersight pages", "Review the generated files, then save them. Organizations and resource "
+                                              "groups go to System (Orgs).", icon="save") as save_body:
         with ui.row().classes("w-full items-center gap-3"):
             destination = ui.select(DESTINATIONS, value=state.get("destination") if state.get(
-                "destination") in DESTINATIONS else next(iter(DESTINATIONS)), label="Save files to").props(
-                "outlined dense").classes("min-w-64")
-            import_button = ui.button("Import selected", icon="file_download", on_click=import_selected)
-            import_button.disable()
-        ui.label("One file per organization and category (import-<organization>-<category>.ezai.yaml) is written to the "
-                 "page's uploads folder and deployed with that page's files. Importing again replaces the same files."
-                 ).classes("muted text-xs")
-        results = ui.column().classes("w-full gap-2")
+                "destination") in DESTINATIONS else "domains", label="Pools, policies, profiles, templates to").props(
+                "outlined dense").classes("min-w-72")
+            mode = ui.radio(MODES, value=state.get("mode") if state.get("mode") in MODES else "replace").props("inline")
+        ui.label("Replace puts each type in the page file its default example uses (for example policies.ezai.yaml), "
+                 "overwriting that file; types without a file there go to the uploads folder. Files not listed below "
+                 "are not touched.").classes("muted text-xs")
+        preview()
+        ui.button("Save files", icon="save", on_click=save_files)
+        saved = ui.column().classes("w-full gap-1")
+    save_card = save_body.parent_slot.parent
+    save_card.set_visibility(False)
 
-    for control in (url, organizations, contains, destination, *selectors.values()):
+    for control in (url, organizations, contains, destination, mode, include_tags, *selectors.values()):
         control.on_value_change(persist)
+    destination.on_value_change(preview.refresh)
+    mode.on_value_change(preview.refresh)
