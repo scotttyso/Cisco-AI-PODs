@@ -1391,9 +1391,11 @@ def stage_page(context: UiContext, spec: PageSpec) -> PageHandle:
             if spec.on_save:
                 spec.on_save(handle, target, content)
             handle.refresh_credentials()
-        handle.workbench = (Workbenches(context, spec.file_groups, saved, spec.upload_dirs) if spec.file_groups
+        handle.workbench = (Workbenches(context, spec.file_groups, saved, spec.upload_dirs, state_key=spec.key)
+                            if spec.file_groups
                             else Workbench(context, spec.files, saved,
-                                           upload_dir=spec.upload_dirs[0] if spec.upload_dirs else ""))
+                                           upload_dir=spec.upload_dirs[0] if spec.upload_dirs else "",
+                                           state_key=spec.key))
         # Secrets found in the saved YAML are only known once the workbench exists.
         handle.refresh_credentials()
     if spec.form:

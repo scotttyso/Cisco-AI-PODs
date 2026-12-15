@@ -392,10 +392,13 @@ class CredentialsPanel:
 class Workbench:
     """Schema-validated YAML editor for the files a page owns under ``host_vars``."""
 
+    state_key = ""
+
     def __init__(self, context: UiContext, files: tuple[FileSpec, ...],
                  on_saved: Callable[[str, str], None] | None = None, title: str = "Variables", upload_dir: str = "",
-                 expanded: bool = True):
+                 expanded: bool = True, state_key: str = ""):
         self.context = context
+        self.state_key = state_key
         self.specs = {spec.target: spec for spec in files if (context.repository / spec.example).is_file()}
         self.hidden_targets: set[str] = set()
         self.on_saved = on_saved
@@ -406,7 +409,7 @@ class Workbench:
         if not self.specs:
             self.editor = None
             return
-        first = next(iter(self.specs))
+        first = next(iter(self.options()), next(iter(self.specs)))
         text, origin = self.load(first)
         with collapsible(title, "data_object", value=expanded) as self.body:
             with ui.row().classes("toolbar"):
@@ -426,7 +429,12 @@ class Workbench:
                             "Upload your own YAML file; it is saved with this page's files and deployed with them")
                     if any(spec.optional for spec in self.specs.values()):
                         self.remove_button = ui.button(icon="delete", on_click=self.remove).props(
-                            "flat round color=negative").tooltip("Remove the saved file so it is not deployed")
+                            "flat round color=negative").tooltip(
+                            "Delete the file and take it off this list; it is not deployed")
+                        with ui.button(icon="undo").props("flat round") as self.restore_button:
+                            ui.tooltip("Bring back a file you removed from the list")
+                            self.restore_menu = ui.menu()
+                        self.refresh_restore()
             self.source = ui.label(origin).classes("muted text-xs break-all")
             ui.label("Hover for field descriptions, Ctrl+Space for completion. Validation uses the Cisco AI PODs JSON "
                      "schema, the same as the VS Code Red Hat YAML extension.").classes("muted text-xs")
@@ -490,11 +498,40 @@ class Workbench:
     def saved_paths(self) -> dict[str, Path]:
         return {target: self.path(target) for target in self.specs}
 
+    def removed(self) -> set[str]:
+        """Default optional files the user deleted; they stay off the list (and come back if the file is saved)."""
+        if not self.state_key:
+            return set()
+        return set(self.context.store.page_state(self.state_key).get("removed_files") or []) & set(self.specs)
+
+    def set_removed(self, targets: set[str]) -> None:
+        if not self.state_key:
+            return
+        state = dict(self.context.store.page_state(self.state_key))
+        others = set(state.get("removed_files") or []) - set(self.specs)
+        state["removed_files"] = sorted(others | targets)
+        self.context.store.save_page_state(self.state_key, state)
+
+    def refresh_restore(self) -> None:
+        names = [target for target in sorted(self.removed()) if not self.path(target).is_file()]
+        self.restore_button.set_visibility(bool(names))
+        self.restore_menu.clear()
+        with self.restore_menu:
+            for target in names:
+                ui.menu_item(self.specs[target].title, on_click=lambda target=target: self.restore(target))
+
+    def restore(self, target: str) -> None:
+        self.set_removed(self.removed() - {target})
+        self.refresh_restore()
+        self.selector.set_options(self.options(), value=target)
+        ui.notify(f"{self.specs[target].title} is back on the list; it is not deployed until you save it", type="info")
+
     def options(self) -> dict[str, str]:
         """Selector labels with the save state; unsaved optional files are not deployed."""
         labels = {}
+        removed = self.removed()
         for target, spec in self.specs.items():
-            if target in self.hidden_targets:
+            if target in self.hidden_targets or (target in removed and not self.path(target).is_file()):
                 continue
             if self.path(target).is_file():
                 state = "saved"
@@ -524,12 +561,12 @@ class Workbench:
         if not spec.optional:
             ui.notify(f"{spec.title} is required by this page and cannot be removed", type="warning")
             return
-        if not path.is_file():
-            ui.notify(f"{spec.title} is not saved, so it is already left out of the deployment", type="info")
+        if len(self.options()) <= 1:
+            ui.notify("This is the only file on the list, so it stays", type="warning")
             return
         with ui.dialog() as dialog, ui.card().classes("dialog-surface"):
             ui.label(f"Remove {spec.title}").classes("section-title")
-            ui.label(f"Deletes {path}. The automation will not deploy it until it is saved again.").classes("text-sm")
+            ui.label(f"Deletes {path} and takes it off this list. The automation will not deploy it.").classes("text-sm")
             with ui.row().classes("w-full justify-end"):
                 ui.button("Cancel", on_click=lambda: dialog.submit(False)).props("flat")
                 ui.button("Remove", icon="delete", on_click=lambda: dialog.submit(True)).props("color=negative")
@@ -538,15 +575,16 @@ class Workbench:
         await run.io_bound(path.unlink, True)
         if spec.uploaded:
             del self.specs[target]
-            self.selector.set_options(self.options(), value=next(iter(self.specs)))
+            options = self.options()
+            self.selector.set_options(options, value=next(iter(options), None))
             ui.notify(f"Removed uploaded file {path.name}", type="positive")
             return
-        text, origin = self.load(target)
-        self.editor.set_value(text)
-        self.source.set_text(origin)
-        self.problems.clear()
-        self.refresh_options()
-        ui.notify(f"Removed {path.name}; it will not be deployed", type="positive")
+        self.set_removed(self.removed() | {target})
+        self.refresh_restore()
+        options = self.options()
+        self.selector.set_options(options, value=next(iter(options), None))
+        ui.notify(f"Deleted {path.name} and took it off the list; use the restore button to bring it back",
+                  type="positive")
 
     def load(self, target: str) -> tuple[str, str]:
         spec = self.specs[target]
@@ -704,9 +742,11 @@ class Workbenches:
     """Several titled Variables sections on one page (for example X-Series and Standalone), used as one workbench."""
 
     def __init__(self, context: UiContext, groups: tuple[tuple[str, tuple[FileSpec, ...]], ...],
-                 on_saved: Callable[[str, str], None] | None = None, upload_dirs: tuple[str, ...] = ()):
+                 on_saved: Callable[[str, str], None] | None = None, upload_dirs: tuple[str, ...] = (),
+                 state_key: str = ""):
         self.items = [Workbench(context, files, on_saved, title,
-                                upload_dirs[index] if index < len(upload_dirs) else "", expanded=False)
+                                upload_dirs[index] if index < len(upload_dirs) else "", expanded=False,
+                                state_key=state_key)
                       for index, (title, files) in enumerate(groups)]
         self.items = [item for item in self.items if item.specs]
 

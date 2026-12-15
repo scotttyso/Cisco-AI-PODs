@@ -967,6 +967,26 @@ class UploadTest(unittest.TestCase):
             log.assert_not_called()
             fake_ui.notify.assert_not_called()
 
+    def test_removed_optional_files_leave_the_list_until_they_are_saved_again(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as directory:
+            pages_state: dict = {}
+            store = SimpleNamespace(page_state=lambda key: pages_state.get(key, {}),
+                                    save_page_state=lambda key, state: pages_state.__setitem__(key, state))
+            workbench = object.__new__(panels.Workbench)
+            workbench.context = SimpleNamespace(host_vars_dir=Path(directory), store=store)
+            workbench.state_key = "intersight-domains"
+            workbench.specs = {spec.target: spec for spec in pages.PAGES["intersight-domains"].files}
+            workbench.hidden_targets = set()
+            target = "intersight/domains/templates.ezai.yaml"
+            self.assertIn(target, workbench.options())
+            workbench.set_removed({target})
+            self.assertNotIn(target, workbench.options())
+            self.assertEqual(workbench.removed(), {target})
+            workbench.path(target).parent.mkdir(parents=True)
+            workbench.path(target).write_text("intersight: {}\n")
+            self.assertIn(target, workbench.options())  # saving the file puts it back
+
     def test_fibre_channel_checkbox_filters_dropdown_without_changing_saved_files(self):
         from types import SimpleNamespace
         with tempfile.TemporaryDirectory() as directory:
