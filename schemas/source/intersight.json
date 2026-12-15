@@ -580,7 +580,7 @@
                     "x-intersight-uri": "compute/ScrubPolicies"
                 },
                 "sd_card": {
-                    "description": "Configures the Cisco FlexFlash and FlexUtil Secure Digital (SD) cards for the Cisco UCS C-Series Standalone M4 and M5 servers. This policy specifies details of virtual drives on the SD cards. You can configure the SD cards in the Operating System Only, Utility Only, or Operating System + Utility modes.\n\nRequired Attributes:\n  * `name`\n\nOptional Attributes:\n  * `description`\n  * `enable_diagnostics`\n  * `enable_drivers`\n  * `enable_huu`\n  * `enable_os`\n  * `enable_scu`\n  * `tags`:",
+                    "description": "Configures the Cisco FlexFlash and FlexUtil Secure Digital (SD) cards for the Cisco UCS C-Series Standalone M4 and M5 servers. This policy specifies details of virtual drives on the SD cards. You can configure the SD cards in the Operating System Only, Utility Only, or Operating System + Utility modes.\n\nRequired Attributes:\n  * `name`\n\nOptional Attributes:\n  * `description`\n  * `enable_diagnostics`\n  * `enable_drivers`\n  * `enable_huu`\n  * `enable_os`\n  * `enable_scu`\n  * `enable_user_partition`\n  * `tags`:",
                     "items": {
                         "$ref": "./intersight/policies.json#/definitions/sd_card"
                     },

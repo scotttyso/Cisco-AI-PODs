@@ -37,10 +37,10 @@
   "RoceSettings": {
     "ClassOfService": {{ (item.roce_settings | default({})).get('class_of_service', 5) | int }},
     "Enabled": {{ (item.roce_settings | default({})).get('enable_rdma_over_converged_ethernet', false) | tojson }},
-    "MemoryRegions": {{ (item.roce_settings | default({})).get('memory_regions', 0) | int }},
+    "MemoryRegions": {{ (item.roce_settings | default({})).get('memory_regions', 131072 if (item.roce_settings | default({})).get('enable_rdma_over_converged_ethernet', false) else 0) | int }},
     "ObjectType": "vnic.RoceSettings",
-    "QueuePairs": {{ (item.roce_settings | default({})).get('queue_pairs', 0) | int }},
-    "ResourceGroups": {{ (item.roce_settings | default({})).get('resource_groups', 0) | int }},
+    "QueuePairs": {{ (item.roce_settings | default({})).get('queue_pairs', 256 if (item.roce_settings | default({})).get('enable_rdma_over_converged_ethernet', false) else 0) | int }},
+    "ResourceGroups": {{ (item.roce_settings | default({})).get('resource_groups', 2 if (item.roce_settings | default({})).get('enable_rdma_over_converged_ethernet', false) else 0) | int }},
     "Version": {{ (item.roce_settings | default({})).get('version', 1) | int }}
   },
 {% if item.receive_side_scaling_enable | default(true) %}

@@ -6,6 +6,16 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- SD Card policies have an `enable_user_partition` flag (the `UserPartition` drive of the Utility partition), deployed and imported like the other `enable_*` flags.
+
+### Fixed
+- Import Configuration no longer turns an unset relation (for example the template of a server profile that has none) into the text `None`.
+- Switch Control policies: the Unified Edge `enable_jumbo_frames` attribute is deployed (the template read `enable_jumbo_frame`), `disabled_mac_address_learning_vlans` is applied when `switching_mode_ethernet` is left at its `end-host` default, and Import Configuration reads the LLDP and STP settings (`enable_lldp`, `enable_stp`). Unified Edge policies never carry `switching_mode_ethernet`.
+- Ethernet Adapter policies with RoCE enabled use the schema defaults for `memory_regions`, `queue_pairs` and `resource_groups` instead of 0.
+- The `smtp` `server_family` schema default is now `UCSC2XX/4XX` (it was `All`, which the enum does not allow). The C885 only BIOS tokens (Redfish, not in the Intersight API) are marked `not_applicable` for the import.
+- The `ethernet_network_control` template defaults `lldp_enable_transmit` to false, matching the schema.
+
 ### Fixed
 - Import Configuration mapping fixes found by auditing every type against live Intersight data:
   - IP pools: gateway, netmask, prefix and DNS are read from the block's (or the pool's) `IpV4Config` / `IpV6Config`, so pools with the gateway inside or outside the block import correctly.

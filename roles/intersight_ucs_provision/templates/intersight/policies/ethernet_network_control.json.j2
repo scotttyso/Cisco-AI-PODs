@@ -5,7 +5,7 @@
   "LldpSettings": {
     "ObjectType": "fabric.LldpSettings",
     "ReceiveEnabled": {{ item.lldp_enable_receive | default(false) | lower }},
-    "TransmitEnabled": {{ item.lldp_enable_transmit | default(true) | lower }}
+    "TransmitEnabled": {{ item.lldp_enable_transmit | default(false) | lower }}
   },
   "MacRegistrationMode": "{{ item.mac_register_mode | default('nativeVlanOnly') }}",
   "Name": "{{ name_prefix ~ item.name ~ name_suffix }}",

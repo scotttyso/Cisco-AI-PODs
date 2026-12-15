@@ -216,9 +216,10 @@ class ImportTest(unittest.TestCase):
         self.assertIs(result.documents["default"]["policies"]["system_qos"][0]["jumbo_mtu"], False)
 
     def test_server_profile_pre_assignment_and_domain_name_are_kept_only_when_assigned(self):
-        profile = {"Moid": "s1", "Name": "srv-1", "Organization": ORG, "ServerPreAssignBySlot": {
-            "ChassisId": 2, "SlotId": 3, "DomainName": "fi-domain"}, "InitialAutoDeployMode": True,
-                   "AssignedServer": {"Serial": "FCH12345678", "Moid": "dev", "ObjectType": "compute.Blade", "Name": "n"}}
+        slot = {"ChassisId": 2, "SlotId": 3, "DomainName": "fi-domain"}
+        assigned = {"Serial": "FCH12345678", "Moid": "dev", "ObjectType": "compute.Blade", "Name": "n"}
+        profile = {"Moid": "s1", "Name": "srv-1", "Organization": ORG, "ServerPreAssignBySlot": slot}
+        profile.update(InitialAutoDeployMode=True, AssignedServer=assigned)
         idle = {"Moid": "s2", "Name": "srv-2", "Organization": ORG,
                 "ServerPreAssignBySlot": {"ChassisId": 0, "SlotId": 0, "DomainName": ""}}
         result = self.run_import(self.importer({"server/Profiles": [profile, idle]}), ORG, "profiles", "server")
@@ -249,10 +250,12 @@ class ImportTest(unittest.TestCase):
         policy = {"Moid": "sd", "Name": "sd", "Organization": ORG, "Partitions": [
             {"Type": "OS", "VirtualDrives": [{"ObjectType": "sdcard.OperatingSystem", "Enable": True}]},
             {"Type": "Utility", "VirtualDrives": [{"ObjectType": "sdcard.Drivers", "Enable": True},
-                                                  {"ObjectType": "sdcard.Diagnostics", "Enable": False}]}]}
+                                                  {"ObjectType": "sdcard.Diagnostics", "Enable": False},
+                                                  {"ObjectType": "sdcard.UserPartition", "Enable": True}]}]}
         result = self.run_import(self.importer({"sdcard/Policies": [policy]}), ORG, "policies", "sd_card")
         item = result.documents["default"]["policies"]["sd_card"][0]
         self.assertEqual((item["enable_os"], item["enable_drivers"]), (True, True))
+        self.assertIs(item["enable_user_partition"], True)
         self.assertIs(item["enable_diagnostics"], False)  # required, so written
 
     def test_syslog_and_storage_lists_use_the_api_property_names(self):
@@ -263,9 +266,10 @@ class ImportTest(unittest.TestCase):
         item = result.documents["default"]["policies"]["syslog"][0]
         self.assertEqual(item["local_logging"], {"minimum_severity": "error"})
         self.assertEqual(item["remote_logging"], [{"hostname": "10.0.0.5"}])
-        group = {"Moid": "dg", "Name": "dg0", "RaidLevel": "Raid5", "ManualDriveGroup": {
-            "DedicatedHotSpares": "9", "SpanGroups": [{"Slots": "1-3"}]},
-                 "VirtualDrives": [{"Name": "VD0", "BootDrive": False, "Size": 0, "ExpandToAvailable": True}]}
+        manual = {"DedicatedHotSpares": "9", "SpanGroups": [{"Slots": "1-3"}]}
+        drive = {"Name": "VD0", "BootDrive": False, "Size": 0, "ExpandToAvailable": True}
+        group = {"Moid": "dg", "Name": "dg0", "RaidLevel": "Raid5", "ManualDriveGroup": manual}
+        group["VirtualDrives"] = [drive]
         storage = {"Moid": "st", "Name": "st", "Organization": ORG, "DriveGroup": [
             stub("dg", "storage.DriveGroup", "storage/DriveGroups")]}
         result = self.run_import(self.importer({"storage/StoragePolicies": [storage]}, {"dg": group}), ORG, "policies",
@@ -303,15 +307,33 @@ class ImportTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory) / "policies"
             folder.mkdir()
-            (folder / "boot_order.json.j2").write_text('"Secure": {{ item.enable_secure_boot | default(false) | tojson }}')
+            (folder / "boot_order.json.j2").write_text('"Secure": {{ item.enable_secure_boot | default(true) | tojson }}')
             found = ii.template_mismatches(Path(directory), self.model)
             self.assertEqual(found, {("policies", "boot_order"): {"enable_secure_boot"}})
-            policy = {"Moid": "b1", "Name": "PXE", "Organization": ORG, "EnableSecureBoot": True}
+            policy = {"Moid": "b1", "Name": "PXE", "Organization": ORG, "EnableSecureBoot": False}
             importer = ii.Importer(FakeApi({"boot/PrecisionPolicies": [policy]}), self.model, Path(directory))
             importer.organizations()
             item = importer.run(importer.discover(ORG, [("policies", "boot_order")])).documents["default"]["policies"][
                 "boot_order"][0]
-            self.assertIs(item["enable_secure_boot"], True)  # the schema default, written because the template differs
+            self.assertIs(item["enable_secure_boot"], False)  # the schema default, written because the template differs
+
+    def test_a_null_relation_is_not_imported_as_the_text_none(self):
+        profile = {"Moid": "s1", "Name": "srv-1", "Organization": ORG, "SrcTemplate": None}
+        result = self.run_import(self.importer({"server/Profiles": [profile]}), ORG, "profiles", "server")
+        item = result.documents["default"]["profiles"]["server"][0]
+        self.assertIs(item["attach_template"], False)
+        self.assertNotIn("None", {item.get("ucs_server_profile_template"), item.get("ucs_server_template")})
+
+    def test_unified_edge_switch_control_has_only_the_attributes_of_its_variant(self):
+        policy = {"Moid": "sw", "Name": "ue", "Organization": ORG, "TargetPlatform": "Unified Edge",
+                  "EthernetSwitchingMode": "switch", "EnableJumboFrame": True,
+                  "LldpSettings": {"Enabled": True}, "StpSettings": {"StpMode": "RPVST+"},
+                  "MacAgingSettings": {"MacAgingOption": "Default", "MacAgingTime": 300}}
+        result = self.run_import(self.importer({"fabric/SwitchControlPolicies": [policy]}), ORG, "policies",
+                                 "switch_control")
+        item = result.documents["default"]["policies"]["switch_control"][0]
+        self.assertEqual(item, {"name": "ue", "enable_jumbo_frames": True, "enable_lldp": True, "enable_stp": True,
+                                "target_platform": "Unified Edge"})
 
     def test_tags_are_left_out_unless_requested(self):
         policy = {"Moid": "p1", "Name": "NTP", "NtpServers": ["0.pool.ntp.org"], "Organization": ORG,

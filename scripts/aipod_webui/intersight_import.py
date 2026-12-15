@@ -593,6 +593,8 @@ class Importer:
             # Jumbo MTU is one flag for the policy; Fibre Channel always uses 2240, so it does not count
             obj["jumbo_mtu"] = any(item.get("Mtu", 0) > 1500 for item in obj.get("Classes") or []
                                    if item.get("Name") != "FC")
+        if key == ("policies", "switch_control"):
+            obj["enable_stp"] = (obj.get("StpSettings") or {}).get("StpMode") not in (None, "", "Disabled")
         obj["names"] = [obj.get("Name")]  # port policies list their names
         if kind.category == "templates":
             obj["create_template"] = True
@@ -657,7 +659,8 @@ class Importer:
                 "enable_diagnostics": enabled.get("sdcard.Diagnostics", False),
                 "enable_drivers": enabled.get("sdcard.Drivers", False),
                 "enable_huu": enabled.get("sdcard.HostUpgradeUtility", False),
-                "enable_scu": enabled.get("sdcard.ServerConfigurationUtility", False)}
+                "enable_scu": enabled.get("sdcard.ServerConfigurationUtility", False),
+                "enable_user_partition": enabled.get("sdcard.UserPartition", False)}
 
     def group_members(self, group: dict) -> dict:
         """Targets and sub-targets a resource group lists by id. Groups that hold everything (Allow-All) have no list,
@@ -770,6 +773,8 @@ class Importer:
             if key is None:
                 return None
             value = obj[key]
+            if value is None:  # the API sends null for a relation that is not set
+                return None
         if kind == "object":
             if isinstance(value, list):  # the API lists what the schema has once (syslog LocalClients)
                 value = value[0] if value else None

@@ -5,7 +5,7 @@
   "AesPrimaryKey": "{{ sensitive_vars['switch_control_aes_primary_key_' ~ item.aes_primary_key] }}",
 {% endif %}
   "Description": "{{ item.description | default('') }}",
-  "EnableJumboFrame": {% if _platform == 'Unified Edge' %}{{ item.enable_jumbo_frame | default(false) | tojson }}{% else %}false{% endif %},
+  "EnableJumboFrame": {% if _platform == 'Unified Edge' %}{{ item.enable_jumbo_frames | default(false) | tojson }}{% else %}false{% endif %},
   "EthernetSwitchingMode": {% if _platform == 'UCS Domain' %}"{{ item.switching_mode_ethernet | default('end-host') }}"{% else %}"switch"{% endif %},
   "FabricPcVhbaReset": {% if _platform == 'UCS Domain' %}"{{ item.fabric_port_channel_vhba_reset | default('Disabled') }}"{% else %}"Disabled"{% endif %},
   "FcSwitchingMode": {% if _platform == 'UCS Domain' %}"{{ item.switching_mode_fc | default('end-host') }}"{% else %}"end-host"{% endif %},
@@ -24,7 +24,7 @@
     "ObjectType": "fabric.StpGlobalSettings"
   },
 {% endif %}
-{% if _platform == 'UCS Domain' and item.switching_mode_ethernet | default('switch') == 'end-host' and item.disabled_mac_address_learning_vlans is defined %}
+{% if _platform == 'UCS Domain' and item.switching_mode_ethernet | default('end-host') == 'end-host' and item.disabled_mac_address_learning_vlans is defined %}
   "MacLearningSettings": {
     "DisabledVlans": "{{ item.disabled_mac_address_learning_vlans | default('') }}",
     "ObjectType": "fabric.MacLearningSettings"

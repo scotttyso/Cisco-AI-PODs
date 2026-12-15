@@ -4729,7 +4729,7 @@
                     "x-intersight-uri": "compute/ScrubPolicies"
                 },
                 "sd_card": {
-                    "description": "Configures the Cisco FlexFlash and FlexUtil Secure Digital (SD) cards for the Cisco UCS C-Series Standalone M4 and M5 servers. This policy specifies details of virtual drives on the SD cards. You can configure the SD cards in the Operating System Only, Utility Only, or Operating System + Utility modes.\n\nRequired Attributes:\n  * `name`\n\nOptional Attributes:\n  * `description`\n  * `enable_diagnostics`\n  * `enable_drivers`\n  * `enable_huu`\n  * `enable_os`\n  * `enable_scu`\n  * `tags`:",
+                    "description": "Configures the Cisco FlexFlash and FlexUtil Secure Digital (SD) cards for the Cisco UCS C-Series Standalone M4 and M5 servers. This policy specifies details of virtual drives on the SD cards. You can configure the SD cards in the Operating System Only, Utility Only, or Operating System + Utility modes.\n\nRequired Attributes:\n  * `name`\n\nOptional Attributes:\n  * `description`\n  * `enable_diagnostics`\n  * `enable_drivers`\n  * `enable_huu`\n  * `enable_os`\n  * `enable_scu`\n  * `enable_user_partition`\n  * `tags`:",
                     "items": {
                         "$ref": "#/definitions/intersight.policies.sd_card"
                     },
@@ -5839,7 +5839,7 @@
                             ],
                             "title": "cbs_cmn_cpu_l1_burst_prefetch_mode",
                             "type": "string",
-                            "x-intersight-api": "CbsCmnCpuL1BurstPrefetchMode"
+                            "x-intersight-api": "not_applicable"
                         },
                         "cbs_cmn_cpu_l1stream_hw_prefetcher": {
                             "default": "platform-default",
@@ -6051,7 +6051,7 @@
                             ],
                             "title": "cbs_cmn_mem_cs_interleave_ddr",
                             "type": "string",
-                            "x-intersight-api": "CbsCmnMemCsInterleaveDdr"
+                            "x-intersight-api": "not_applicable"
                         },
                         "cbs_cmn_mem_ctrl_bank_group_swap_ddr4": {
                             "default": "platform-default",
@@ -6077,7 +6077,7 @@
                             ],
                             "title": "cbs_cmn_mem_ctrller_bank_swap_mode_ddr",
                             "type": "string",
-                            "x-intersight-api": "CbsCmnMemCCtrllerBankSwapModeDdr"
+                            "x-intersight-api": "not_applicable"
                         },
                         "cbs_cmn_mem_ctrller_pwr_dn_en_ddr": {
                             "default": "platform-default",
@@ -6091,6 +6091,31 @@
                             "title": "cbs_cmn_mem_ctrller_pwr_dn_en_ddr",
                             "type": "string",
                             "x-intersight-api": "CbsCmnMemCtrllerPwrDnEnDdr"
+                        },
+                        "cbs_cmn_mem_dram_refresh_rate": {
+                            "default": "platform-default",
+                            "description": "The default value is `platform-default`.  BIOS Token for setting DRAM Refresh Rate configuration.  AMD CBS: Sets DRAM refresh interval.\nDefault: 3.9 usec\nTypical values: 1.95 usec, 3.9 usec\nNote: lower interval (1.95 usec) means more frequent refresh.\n  * `platform-default` - Default value used by the platform for the BIOS setting.\n  * `1.95 usec` - Value - 1.95 usec for configuring CbsCmnMemCCtrllerBankSwapModeDdr token.\n  * `3.9 usec` - Value - 3.9 usec for configuring CbsCmnMemCCtrllerBankSwapModeDdr token.",
+                            "enum": [
+                                "platform-default",
+                                "1.95 usec",
+                                "3.9 usec"
+                            ],
+                            "title": "cbs_cmn_mem_dram_refresh_rate",
+                            "type": "string",
+                            "x-intersight-api": "not_applicable"
+                        },
+                        "cbs_cmn_mem_healing_bist_enable_bit_mask_ddr": {
+                            "default": "platform-default",
+                            "description": "The default value is `platform-default`.  BIOS Token for setting DDR Healing BIST configuration.  AMD CBS: Enables full memory test/healing options (separate from interface/data-eye MBIST). Includes PMU-based BIST, DRAM self-healing BIST, or both.\n  * `platform-default` - Default value used by the platform for the BIOS setting.\n  * `PMU Mem BIST` - Value - PMU Mem BIST for configuring CbsCmnMemCCtrllerBankSwapModeDdr token.\n  * `PMU and Self-Healing Mem BIST` - Value - PMU and Self-Healing Mem BIST for configuring CbsCmnMemCCtrllerBankSwapModeDdr token.\n  * `Self-Healing Mem BIST` - Value - Self-Healing Mem BIST for configuring CbsCmnMemCCtrllerBankSwapModeDdr token.",
+                            "enum": [
+                                "platform-default",
+                                "PMU Mem BIST",
+                                "PMU and Self-Healing Mem BIST",
+                                "Self-Healing Mem BIST"
+                            ],
+                            "title": "cbs_cmn_mem_healing_bist_enable_bit_mask_ddr",
+                            "type": "string",
+                            "x-intersight-api": "not_applicable"
                         },
                         "cbs_cmn_mem_map_bank_interleave_ddr4": {
                             "default": "platform-default",
@@ -6163,7 +6188,7 @@
                             ],
                             "title": "cbs_cmn_pcie_cap_link_speed",
                             "type": "string",
-                            "x-intersight-api": "CbsCmnPcieCAPLinkSpeed"
+                            "x-intersight-api": "not_applicable"
                         },
                         "cbs_cmn_preferred_io7xx2": {
                             "default": "platform-default",
@@ -12823,8 +12848,8 @@
                             "x-intersight-api": "ConfiguredBootMode"
                         },
                         "enable_secure_boot": {
-                            "default": true,
-                            "description": "The default value is `true`.  If UEFI secure boot is enabled, the boot mode is set to UEFI by default. Secure boot enforces that device boots using only software that is trusted by the Original Equipment Manufacturer (OEM).",
+                            "default": false,
+                            "description": "The default value is `false`.  If UEFI secure boot is enabled, the boot mode is set to UEFI by default. Secure boot enforces that device boots using only software that is trusted by the Original Equipment Manufacturer (OEM).",
                             "title": "enable_secure_boot",
                             "type": "boolean",
                             "x-intersight-api": "EnforceUefiSecureBoot"
@@ -16826,8 +16851,8 @@
                             "x-intersight-api": "EncryptionKey"
                         },
                         "privilege": {
-                            "default": "read-only",
-                            "description": "The default value is `read-only`.  The highest privilege level that can be assigned to an IPMI session on a server. This configuration is supported by all standalone rack servers. FI-attached rack servers with firmware at minimum of 4.2.3a support this configuration. FI-attached blade servers do not support privilege level. Privilege level will be ignored for unsupported servers.\n  * `admin` - Privilege to perform all actions available through IPMI.\n  * `user` - Privilege to perform some functions through IPMI but restriction on performing administrative tasks.\n  * `read-only` - Privilege to view information throught IPMI but restriction on making any changes.",
+                            "default": "admin",
+                            "description": "The default value is `admin`.  The highest privilege level that can be assigned to an IPMI session on a server. This configuration is supported by all standalone rack servers. FI-attached rack servers with firmware at minimum of 4.2.3a support this configuration. FI-attached blade servers do not support privilege level. Privilege level will be ignored for unsupported servers.\n  * `admin` - Privilege to perform all actions available through IPMI.\n  * `user` - Privilege to perform some functions through IPMI but restriction on performing administrative tasks.\n  * `read-only` - Privilege to view information throught IPMI but restriction on making any changes.",
                             "enum": [
                                 "admin",
                                 "user",
@@ -19506,8 +19531,8 @@
                     "x-intersight-api": "EnforceStrongPassword"
                 },
                 "grace_period": {
-                    "default": 1,
-                    "description": "The default value is `1`.  Time period until when you can use the existing password, after it expires.",
+                    "default": 0,
+                    "description": "The default value is `0`.  Time period until when you can use the existing password, after it expires.",
                     "maximum": 5,
                     "minimum": 0,
                     "title": "grace_period",
@@ -24597,8 +24622,8 @@
                                     "x-intersight-api": "RedundancyMode"
                                 },
                                 "power_restore": {
-                                    "default": "LastState",
-                                    "description": "The default value is `LastState`.  Sets the Power Restore State of the Server. In the absence of Intersight connectivity, the chassis will use this policy  to recover the host power after a power loss event.  This field is only supported for Cisco UCS X series servers.\n  * `AlwaysOff` - Set the Power Restore Mode to Off.\n  * `AlwaysOn` - Set the Power Restore Mode to On.\n  * `LastState` - Set the Power Restore Mode to LastState.",
+                                    "default": "AlwaysOff",
+                                    "description": "The default value is `AlwaysOff`.  Sets the Power Restore State of the Server. In the absence of Intersight connectivity, the chassis will use this policy  to recover the host power after a power loss event.  This field is only supported for Cisco UCS X series servers.\n  * `AlwaysOff` - Set the Power Restore Mode to Off.\n  * `AlwaysOn` - Set the Power Restore Mode to On.\n  * `LastState` - Set the Power Restore Mode to LastState.",
                                     "enum": [
                                         "AlwaysOff",
                                         "AlwaysOn",
@@ -25968,6 +25993,13 @@
                             "default": false,
                             "description": "The default value is `false`.  Flag to Enable the ServerConfigurationUtility Utility Partition.",
                             "title": "enable_scu",
+                            "type": "boolean",
+                            "x-intersight-api": "not_applicable"
+                        },
+                        "enable_user_partition": {
+                            "default": false,
+                            "description": "The default value is `false`.  Flag to Enable the User Partition.  The partition is created in the Utility partition with the name `UserPartition`.",
+                            "title": "enable_user_partition",
                             "type": "boolean",
                             "x-intersight-api": "not_applicable"
                         }
@@ -27734,8 +27766,8 @@
                             "x-intersight-api": "MinSeverity"
                         },
                         "server_family": {
-                            "default": "All",
-                            "description": "The default valus is `All`.  The server family type applicable to a server profile when the target platform is Standalone. For all other platform types, the value should be All.\n\nOptions are:\n\n  * `UCSC845A` - Server Family type for UCS C845A servers.\n  * `UCSC2XX/4XX` - Server Family type for UCS C2XX/4XX servers.",
+                            "default": "UCSC2XX/4XX",
+                            "description": "The default value is `UCSC2XX/4XX`.  The server family type applicable to a server profile when the target platform is Standalone. For all other platform types, the value should be All.\n\nOptions are:\n\n  * `UCSC845A` - Server Family type for UCS C845A servers.\n  * `UCSC2XX/4XX` - Server Family type for UCS C2XX/4XX servers.",
                             "enum": [
                                 "UCSC845A",
                                 "UCSC2XX/4XX"
@@ -27886,8 +27918,8 @@
                             "x-intersight-object-type": "snmp.User"
                         },
                         "system_contact": {
-                            "default": "UCS Admin at Example.com",
-                            "description": "The default value is `UCS Admin at Example.com`.  Contact person responsible for the SNMP implementation. Enter a string up to 64 characters, such as an email address or a name and telephone number.",
+                            "default": "",
+                            "description": "The default value is ``.  Contact person responsible for the SNMP implementation. Enter a string up to 64 characters, such as an email address or a name and telephone number.",
                             "examples": [
                                 "UCS Admin at Example.com"
                             ],
@@ -27899,8 +27931,8 @@
                             "x-intersight-api": "SysContact"
                         },
                         "system_location": {
-                            "default": "DataCenter",
-                            "description": "The default value is `DataCenter`.  Location of host on which the SNMP agent (server) runs.",
+                            "default": "",
+                            "description": "The default value is ``.  Location of host on which the SNMP agent (server) runs.",
                             "examples": [
                                 "DataCenter"
                             ],
@@ -28850,14 +28882,14 @@
                                     "description": "The default value is `false`.  LLDP Global configurations for this switch. LLDP Global Configuration is supported on Unified Edge platform only, and will be ignored for other platforms.",
                                     "title": "Link Layer Discovery Protocol (LLDP) > Enable LLDP",
                                     "type": "boolean",
-                                    "x-intersight-api": "$ref:LldpSettings:fabric.LldpGlobalSettings:Enable"
+                                    "x-intersight-api": "$ref:LldpSettings:fabric.LldpGlobalSettings:Enabled"
                                 },
                                 "enable_stp": {
                                     "default": false,
                                     "description": "The default value is `false`.  This specifies the Spanning Tree Protocol global configurations for this switch. STP global configuration is supported on Unified Edge platform only, and will be ignored for other platforms.",
                                     "title": "Spanning Tree Protocol (STP) > Enable STP",
                                     "type": "boolean",
-                                    "x-intersight-api": "$ref:StpSettings:fabric.StpGlobalSettings:StpMode"
+                                    "x-intersight-api": "not_applicable"
                                 },
                                 "mac_address_table_aging": {
                                     "default": "Default",

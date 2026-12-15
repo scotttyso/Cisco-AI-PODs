@@ -21,7 +21,8 @@
 }] %}
 {% endif %}
 {% if item.enable_diagnostics | default(false) or item.enable_drivers | default(false)
-   or item.enable_huu | default(false) or item.enable_scu | default(false) %}
+   or item.enable_huu | default(false) or item.enable_scu | default(false)
+   or item.enable_user_partition | default(false) %}
 {% set partitions = partitions + [{
   "ClassId": "sdcard.Partition",
   "ObjectType": "sdcard.Partition",
@@ -30,7 +31,8 @@
     {"ClassId": "sdcard.Diagnostics", "Enable": item.enable_diagnostics | default(false), "ObjectType": "sdcard.Diagnostics"},
     {"ClassId": "sdcard.Drivers", "Enable": item.enable_drivers | default(false), "ObjectType": "sdcard.Drivers"},
     {"ClassId": "sdcard.HostUpgradeUtility", "Enable": item.enable_huu | default(false), "ObjectType": "sdcard.HostUpgradeUtility"},
-    {"ClassId": "sdcard.ServerConfigurationUtility", "Enable": item.enable_scu | default(false), "ObjectType": "sdcard.ServerConfigurationUtility"}
+    {"ClassId": "sdcard.ServerConfigurationUtility", "Enable": item.enable_scu | default(false), "ObjectType": "sdcard.ServerConfigurationUtility"},
+    {"ClassId": "sdcard.UserPartition", "Enable": item.enable_user_partition | default(false), "Name": "UserPartition", "ObjectType": "sdcard.UserPartition"}
   ]
 }] %}
 {% endif %}
