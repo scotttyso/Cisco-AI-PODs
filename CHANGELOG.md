@@ -6,6 +6,8 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.1.68] - 2026-12-15
+
 ### Added
 - Import Configuration can import Intersight organizations and resource groups (with their targets) for System (Orgs), and saves the result as the page's own files: **Replace the page's default files** puts each type in the file its default example uses on System (Orgs), UCS Domains, UCS Servers - X-Series, or UCS Servers - Standalone, and **Add as uploaded files** keeps the defaults. The generated files are reviewed in schema-aware editors (hover help and completion) and saved with **Save files**.
 - Import Configuration has an **Import tags** switch, off by default, because the automation adds its own tags.

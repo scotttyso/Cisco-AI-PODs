@@ -1,0 +1,11 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.68 - Import Configuration saves the page files, imports organizations and resource groups, tags switch
+
+minor_changes:
+  - Import Configuration can import Intersight organizations and resource groups and saves the result as the System (Orgs), UCS Domains, or UCS Servers page files (replacing the default files) or as uploaded files
+  - Import Configuration shows the generated files in schema-aware editors and writes them only when Save files is selected
+  - Import Configuration has an Import tags switch, off by default
+
+bugfixes:
+  - The ansible-test sanity checks pass on ansible-core 2.16 and 2.20 (optional cryptography and requests imports, Python 2 boilerplate, lint, and a single-document clone-rbac.yaml)
