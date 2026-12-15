@@ -6,12 +6,12 @@
       "ObjectType": "iam.EndPointRole"
     }
   ],
-  "GroupDn": {{ item.group_dn | default('CN=Administrators,OU=Users,DC=example,DC=com') | tojson }},
+  "GroupDn": {{ item.group_dn | default('CN=Domain Users,CN=Users,DC=example,DC=com') | tojson }},
   "LdapPolicy": {
     "Moid": "{{ item.parent }}",
     "ObjectType": "iam.LdapPolicy"
   },
-  "Name": {{ item.name | default('administrators') | tojson }},
+  "Name": {{ item.name | default('domain_users') | tojson }},
   "ObjectType": "iam.LdapGroup",
   "Parent": {
     "Moid": "{{ item.parent }}",

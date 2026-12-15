@@ -15536,10 +15536,11 @@
                     "description": "",
                     "properties": {
                         "allowed_vlans": {
-                            "default": "1-10",
-                            "description": "The default value is `1-10`.  Allowed VLAN IDs of the vnic or ethernet uplink. A list of comma seperated VLAN ids and/or VLAN id ranges.",
+                            "default": "1",
+                            "description": "The default value is `1`.  Allowed VLAN IDs of the vnic or ethernet uplink. A list of comma seperated VLAN ids and/or VLAN id ranges.",
                             "examples": [
-                                "1-10"
+                                "1-10",
+                                "1-5,6-10"
                             ],
                             "maxLength": 2048,
                             "minLength": 1,
@@ -16054,8 +16055,8 @@
                     "x-intersight-api": "Count"
                 },
                 "ring_size": {
-                    "default": 1,
-                    "description": "The default value is `1`.  The number of descriptors in each SCSI I/O queue.  Range is `64-512`.",
+                    "default": 512,
+                    "description": "The default value is `512`.  The number of descriptors in each SCSI I/O queue.  Range is `64-512`.",
                     "maximum": 512,
                     "minimum": 1,
                     "title": "ring_size",
@@ -19214,10 +19215,10 @@
                     "x-intersight-api": "$ref:EndPointRole:iam.EndPointRole:Moid"
                 },
                 "group_dn": {
-                    "default": "",
-                    "description": "The default value is ``.  LDAP Group DN in the LDAP server database.  An example would be `CN=admin,OU=Users,DC=example,DC=com`",
+                    "default": "CN=Domain Users,CN=Users,DC=example,DC=com",
+                    "description": "The default value is `CN=Domain Users,CN=Users,DC=example,DC=com`.  LDAP Group DN in the LDAP server database.",
                     "examples": [
-                        ""
+                        "CN=Domain Users,CN=Users,DC=example,DC=com"
                     ],
                     "maxLength": 300,
                     "minLength": 1,
@@ -19227,10 +19228,10 @@
                     "x-intersight-api": "GroupDn"
                 },
                 "name": {
-                    "default": "admin",
-                    "description": "The default value is `admin`.  LDAP Group name in the LDAP server database.",
+                    "default": "domain_users",
+                    "description": "The default value is `domain_users`.  LDAP Group name in the LDAP server database.",
                     "examples": [
-                        "admin"
+                        "domain_users"
                     ],
                     "maxLength": 127,
                     "minLength": 1,
@@ -22193,8 +22194,8 @@
                             "x-intersight-api": "EnableIpv6dnsFromDhcp"
                         },
                         "update_domain": {
-                            "default": "example.com",
-                            "description": "The default value is `example.com`.  The domain name appended to a hostname for a Dynamic DNS (DDNS) update. If left blank, only a hostname is sent to the DDNS update request.",
+                            "default": "",
+                            "description": "The default value is ``.  The domain name appended to a hostname for a Dynamic DNS (DDNS) update. If left blank, only a hostname is sent to the DDNS update request.",
                             "examples": [
                                 "example.com"
                             ],

@@ -25,7 +25,7 @@
   "Tags": [],
 {% endif %}
   "VlanSettings": {
-    "AllowedVlans": "{{ item.allowed_vlans | default('1001') }}",
+    "AllowedVlans": "{{ item.allowed_vlans | default('1') }}",
     "NativeVlan": {{ item.native_vlan | default(1) }},
     "ObjectType": "fabric.VlanSettings",
     "QinqEnabled": {% if item.qinq_vlan is defined %}true{% else %}false{% endif %},

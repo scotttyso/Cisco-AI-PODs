@@ -335,6 +335,30 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(item, {"name": "ue", "enable_jumbo_frames": True, "enable_lldp": True, "enable_stp": True,
                                 "target_platform": "Unified Edge"})
 
+    def test_vhbas_and_vhbas_from_template_are_split_like_the_vnics(self):
+        policy = {"Moid": "s1", "Name": "SCP", "Organization": ORG, "TargetPlatform": "FIAttached"}
+        plain = {"Moid": "h1", "Name": "vhba-a", "Order": 1, "SanConnectivityPolicy": {"Moid": "s1"},
+                 "Placement": {"PciLink": 0, "SwitchId": "A"}}
+        templated = {"Moid": "h2", "Name": "vhba-b", "Order": 2, "SanConnectivityPolicy": {"Moid": "s1"},
+                     "SrcTemplate": stub("vt", "vnic.VhbaTemplate", "vnic/VhbaTemplates")}
+        singles = {"vt": {"Moid": "vt", "Name": "tpl", "Organization": {"Moid": "org-1"}}}
+        result = self.run_import(self.importer({"vnic/SanConnectivityPolicies": [policy],
+                                                "vnic/FcIfs": [plain, templated]}, singles),
+                                 ORG, "policies", "san_connectivity")
+        item = result.documents["default"]["policies"]["san_connectivity"][0]
+        self.assertEqual([vhba["names"] for vhba in item["vhbas"]], [["vhba-a"]])
+        self.assertEqual([vhba["name"] for vhba in item["vhbas_from_template"]], ["vhba-b"])
+
+    def test_domain_profile_that_follows_a_template_keeps_the_template_attribute(self):
+        profile = {"Moid": "d1", "Name": "dom", "Organization": ORG, "SrcTemplate": stub(
+            "dt", "fabric.SwitchClusterProfileTemplate", "fabric/SwitchClusterProfileTemplates")}
+        singles = {"dt": {"Moid": "dt", "Name": "dom-template", "Organization": {"Moid": "org-1"}}}
+        result = self.run_import(self.importer({"fabric/SwitchClusterProfiles": [profile]}, singles), ORG, "profiles",
+                                 "domain")
+        item = result.documents["default"]["profiles"]["domain"][0]
+        self.assertIs(item["attach_template"], True)
+        self.assertEqual(item["ucs_domain_profile_template"], "dom-template")
+
     def test_tags_are_left_out_unless_requested(self):
         policy = {"Moid": "p1", "Name": "NTP", "NtpServers": ["0.pool.ntp.org"], "Organization": ORG,
                   "Tags": [{"Key": "Module", "Value": "easy-imm"}]}

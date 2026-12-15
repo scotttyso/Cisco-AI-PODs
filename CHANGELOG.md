@@ -16,6 +16,7 @@ The format is based on Keep a Changelog.
 - The `smtp` `server_family` schema default is now `UCSC2XX/4XX` (it was `All`, which the enum does not allow). The C885 only BIOS tokens (Redfish, not in the Intersight API) are marked `not_applicable` for the import.
 - VSAN policies: `fcoe_vlan` and `vsan_id` both fall back to 3096 when `vsan_id` is not set (the `fcoe_vlan` default failed without a `vsan_id`).
 - Policy template and schema defaults were aligned (firmware exclude flags, iSCSI boot authentication and DHCP vendor ID, iSCSI static target IQN examples, appliance port mode and FC port speed, Ethernet QoS priority, LDAP bind DN, IMC access inband VLAN).
+- The Fibre Channel Adapter `scsi_io.ring_size` schema default is 512, matching the template (it was 1).
 - The `ethernet_network_control` template defaults `lldp_enable_transmit` to false, matching the schema.
 
 ### Fixed
