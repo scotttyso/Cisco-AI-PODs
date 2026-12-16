@@ -6,10 +6,10 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
-### Added
-- Every pool, policy, profile and template in the schema now has a sample configuration (`examples`) with its required attributes, shown by the editors' hover help like the IP pool one.
+## [0.1.72] - 2026-12-16
 
 ### Added
+- Every pool, policy, profile and template in the schema now has a sample configuration (`examples`) with its required attributes, shown by the editors' hover help like the IP pool one.
 - SD Card policies have an `enable_user_partition` flag (the `UserPartition` drive of the Utility partition), deployed and imported like the other `enable_*` flags.
 
 ### Fixed
@@ -22,8 +22,6 @@ The format is based on Keep a Changelog.
 - The Fibre Channel Adapter `scsi_io.ring_size` schema default is 512, matching the template (it was 1).
 - The Persistent Memory schema no longer requires `memory_mode_percentage` and `persistent_memory_type` at the top level (they are `goal` attributes, so no valid configuration could be written).
 - The `ethernet_network_control` template defaults `lldp_enable_transmit` to false, matching the schema.
-
-### Fixed
 - Import Configuration mapping fixes found by auditing every type against live Intersight data:
   - IP pools: gateway, netmask, prefix and DNS are read from the block's (or the pool's) `IpV4Config` / `IpV6Config`, so pools with the gateway inside or outside the block import correctly.
   - Syslog `local_logging` / `remote_logging`, SNMP traps and users, virtual media mappings and storage `drive_groups` (virtual drives, spans, hot spares) now use the API property names of their lists.
@@ -33,11 +31,7 @@ The format is based on Keep a Changelog.
   - The Unified Edge QoS `priority` API name is `Name`.
 - The SD Card policy template creates the OS and utility partitions instead of a placeholder.
 - Local User policies deploy `account_lockout_threshold`, `account_timeout_duration` and `account_unlock_method`.
-
-### Fixed
 - Import Configuration of System QoS policies: each class keeps its name as `priority` (Platinum, Gold, Silver, Bronze, FC, Best Effort; they were all imported as Best Effort), Fibre Channel and `packet_drop` are kept, and `jumbo_mtu` is set when the classes use a 9216 MTU. `jumbo_mtu` is written even though the schema lists true as its default, because the deployment treats a missing value as false.
-
-### Fixed
 - Import Configuration now imports the DNS servers of a Network Connectivity policy as `dns_servers_v4` / `dns_servers_v6` (the preferred server first, then the alternate; unset ones are left out). They were skipped because the schema has no API mapping for them.
 
 ## [0.1.71] - 2026-12-15

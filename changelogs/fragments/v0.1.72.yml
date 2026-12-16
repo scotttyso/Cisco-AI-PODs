@@ -1,0 +1,13 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.72 - Import Configuration mapping fixes, SD card user partition, sample configurations for every type
+
+minor_changes:
+  - Every pool, policy, profile and template in the schema has a sample configuration with its required attributes
+  - SD Card policies have an enable_user_partition flag, deployed and imported like the other enable flags
+
+bugfixes:
+  - Import Configuration mapping fixes found by auditing every type against live Intersight data (IP pool gateway and DNS, syslog, SNMP, virtual media and storage lists, vNIC and vHBA template split, server profile pre-assignment, local users, SD card flags, Switch Control, DNS servers, System QoS)
+  - Import Configuration no longer imports an unset relation as the text None
+  - Policy templates and schema defaults were aligned (Switch Control jumbo frames, VSAN, Ethernet Adapter RoCE, firmware, iSCSI, port, LDAP, Ethernet QoS, SMTP, Fibre Channel Adapter) and the SD Card and Local User templates were completed
+  - The Persistent Memory schema no longer requires attributes that belong to the goal
