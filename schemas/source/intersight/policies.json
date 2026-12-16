@@ -17519,9 +17519,7 @@
                     },
                     "required": [
                         "management_mode",
-                        "memory_mode_percentage",
                         "namespaces",
-                        "persistent_memory_type",
                         "retain_namespaces"
                     ],
                     "title": "persistent_memory - Persistent Memory - Intersight Uri: memory/PersistentMemoryPolicies",

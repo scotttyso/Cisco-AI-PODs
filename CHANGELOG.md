@@ -7,6 +7,9 @@ The format is based on Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- Every pool, policy, profile and template in the schema now has a sample configuration (`examples`) with its required attributes, shown by the editors' hover help like the IP pool one.
+
+### Added
 - SD Card policies have an `enable_user_partition` flag (the `UserPartition` drive of the Utility partition), deployed and imported like the other `enable_*` flags.
 
 ### Fixed
@@ -17,6 +20,7 @@ The format is based on Keep a Changelog.
 - VSAN policies: `fcoe_vlan` and `vsan_id` both fall back to 3096 when `vsan_id` is not set (the `fcoe_vlan` default failed without a `vsan_id`).
 - Policy template and schema defaults were aligned (firmware exclude flags, iSCSI boot authentication and DHCP vendor ID, iSCSI static target IQN examples, appliance port mode and FC port speed, Ethernet QoS priority, LDAP bind DN, IMC access inband VLAN).
 - The Fibre Channel Adapter `scsi_io.ring_size` schema default is 512, matching the template (it was 1).
+- The Persistent Memory schema no longer requires `memory_mode_percentage` and `persistent_memory_type` at the top level (they are `goal` attributes, so no valid configuration could be written).
 - The `ethernet_network_control` template defaults `lldp_enable_transmit` to false, matching the schema.
 
 ### Fixed
