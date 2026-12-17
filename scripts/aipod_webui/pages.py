@@ -18,8 +18,8 @@ from uuid import uuid4
 import yaml
 from nicegui import run, ui
 
-from . import (custom_pages, intersight_import_page, intersight_policies, ocp_access, optics_page, seeds,
-               stage_inventory)
+from . import (custom_pages, intersight_import_page, intersight_policies, ocp_access, optics_page, os_install_page,
+               seeds, stage_inventory)
 from .dhcp_model import build_dhcp_model, default_gateway, host_interfaces, suggest_network
 from .panels import (Action, CredentialsPanel, FileSpec, JobConsole, RunContext, UiContext, Workbench, Workbenches,
                      collapsible,
@@ -751,7 +751,7 @@ REGISTRATION_ACTIONS = (
                                 "Connections to the old DHCP address drop."),
     Action("claim", "Claim into Intersight", "app_registration", claim, secrets=("*",), inventory=True, files=False,
            confirm="Claims every target into the Intersight account, in the default organization and resource "
-                   "group. Use Intersight - System (Orgs) to move them."),
+                   "group. Use Intersight - System to move them."),
     check_action("registration-post", "Device reachability", *seeds.REGISTRATION_ROLES, group="Post-check"),
 )
 
@@ -830,7 +830,7 @@ def intersight_actions(scope: str, label: str) -> tuple[Action, ...]:
                confirm=f"Creates or updates pools, policies, templates, and profiles from this page's {label} files "
                f"(host_vars/intersight/{scope}/), then deploys the profiles. "
                "Pending server changes may be activated and require a reboot. "
-               "Organizations and resource groups are not changed; deploy them from System (Orgs) first."),
+               "Organizations and resource groups are not changed; deploy them from System first."),
         DOMAIN_CONNECTIVITY if scope == "domains" else INTERSIGHT_MACS,
     ) + ((RECOMMENDED_FIRMWARE,) if scope == "servers" else ())
 
@@ -1150,7 +1150,7 @@ SECTIONS = (
                  "CIMC / BMC addresses from DHCP to static. Targets start from the initial inventory.",
                  actions=REGISTRATION_ACTIONS, secrets=registration_secrets, form=custom_pages.registration_form,
                  group="Intersight", inline_secrets=True),
-        PageSpec("intersight-system", "System (Orgs)", "account_tree", "06-workload-nodes-ucs",
+        PageSpec("intersight-system", "System", "account_tree", "06-workload-nodes-ucs",
                  "Intersight organizations and resource groups. Claimed targets start in the default organization / "
                  "resource group; move them to another resource group here and add organizations that share it.",
                  files=(FileSpec("examples/intersight/system/system.ezai.yaml", "intersight/system.ezai.yaml", "system",
@@ -1215,21 +1215,6 @@ SECTIONS = (
                         "file.",
                         "Use the upload button in each Variables section to add your own YAML files (listed as "
                         "uploads/...); they are deployed with this page's files.",), group="Intersight"),
-        PageSpec("intersight-import", "Import Configuration", "cloud_download", "06-workload-nodes-ucs",
-                 "Read pools, policies, profiles, and templates from Intersight and write them as YAML files that "
-                 "follow the Cisco AI PODs schema.",
-                 secrets=lambda handle: [INTERSIGHT_KEY_ID, INTERSIGHT_SECRET_KEY], inline_secrets=True,
-                 form=intersight_import_page.import_form, group="Intersight",
-                 notes=("Nothing is changed in Intersight. Only attributes defined in the schema are imported, and "
-                        "values equal to the schema default are left out. Secrets are never returned by Intersight; "
-                        "set them in the vault.",)),
-        PageSpec("intersight-optics", "Optics Update", "cable", "06-workload-nodes-ucs",
-                 "Mitigate Cisco Field Notice FN74435 (800G OSFP optics) on standalone servers by booting the optics "
-                 "firmware ISO through the CIMC.",
-                 secrets=lambda handle: [OPTICS_PASSWORD], form=optics_page.optics_form, actions=OPTICS_ACTIONS,
-                 group="Intersight",
-                 notes=("Only servers on Claim Targets with the UCS server role are listed. The ISO must be uploaded on "
-                        "the File Server page. Mounting restarts the selected servers.",)),
         PageSpec("hgx-nodes", "HGX Servers", "developer_board", "06-workload-nodes-ucs",
                  "HGX/MGX nodes (C845A / C880A / C885A) managed through the BMC Redfish API (not Intersight). Collected MACs pre-fill "
                  "the OpenShift node inventory and the NVIDIA Network Operator rules. The variables set the BMC "
@@ -1254,6 +1239,29 @@ SECTIONS = (
                  notes=("The HGX BMC password is entered here. HGX/MGX nodes are excluded from Intersight claiming. Hosts "
                         "and their addresses come from the HGX rows on Claim Targets; a target with overridden "
                         "credentials there gets its own password field below.", UPLOAD_NOTE)),
+        PageSpec("intersight-import", "Import Configuration", "cloud_download", "06-workload-nodes-ucs",
+                 "Read pools, policies, profiles, and templates from Intersight and write them as YAML files that "
+                 "follow the Cisco AI PODs schema.",
+                 secrets=lambda handle: [INTERSIGHT_KEY_ID, INTERSIGHT_SECRET_KEY], inline_secrets=True,
+                 form=intersight_import_page.import_form, group="Additional Tasks",
+                 notes=("Nothing is changed in Intersight. Only attributes defined in the schema are imported, and "
+                        "values equal to the schema default are left out. Secrets are never returned by Intersight; "
+                        "set them in the vault.",)),
+        PageSpec("intersight-optics", "Optics Update", "cable", "06-workload-nodes-ucs",
+                 "Mitigate Cisco Field Notice FN74435 (800G OSFP optics) on standalone servers by booting the optics "
+                 "firmware ISO through the CIMC.",
+                 secrets=lambda handle: [OPTICS_PASSWORD], form=optics_page.optics_form, actions=OPTICS_ACTIONS,
+                 group="Additional Tasks",
+                 notes=("Only servers on Claim Targets with the UCS server role are listed. The ISO must be uploaded on "
+                        "the File Server page. Mounting restarts the selected servers.",)),
+        PageSpec("intersight-os-install", "OS Installation", "install_desktop", "06-workload-nodes-ucs",
+                 "Install Linux, VMware ESXi, or Windows on servers claimed in Intersight with the Intersight OS "
+                 "installation: register an image from the File Server, edit or upload the installation file, and "
+                 "install.",
+                 secrets=lambda handle: [INTERSIGHT_KEY_ID, INTERSIGHT_SECRET_KEY], inline_secrets=True,
+                 form=os_install_page.os_form, group="Additional Tasks",
+                 notes=("Installing erases the selected boot drive of every selected server. The servers download the "
+                        "image from the address you register, so they must be able to reach this server.",)),
     )),
     Section("kubernetes", "Kubernetes", "cloud", (
         PageSpec("ocp-console", "Console Registration", "key", "07-openshift-cluster",

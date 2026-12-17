@@ -980,7 +980,7 @@ def file_name(org: str, category: str) -> str:
 
 # The Intersight pages an import can feed. Each has the example folder its default files come from and the uploads
 # folder (below host_vars) for everything those files have no place for.
-PAGES = {"system": "System (Orgs)", "domains": "UCS Domains", "x-series": "UCS Servers - X-Series",
+PAGES = {"system": "System", "domains": "UCS Domains", "x-series": "UCS Servers - X-Series",
          "standalone": "UCS Servers - Standalone"}
 PAGE_EXAMPLES = {"domains": "domains", "x-series": "servers/x-series", "standalone": "servers/standalone"}
 UPLOADS = {"system": "intersight/system/uploads", "domains": "intersight/domains/uploads",

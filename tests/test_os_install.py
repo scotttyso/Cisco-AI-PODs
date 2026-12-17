@@ -1,0 +1,171 @@
+import base64
+import sys
+import unittest
+from pathlib import Path
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPOSITORY / "scripts"))
+from aipod_webui import os_install as oi  # noqa: E402
+
+CATALOG = {"os": "os-cat", "repository": "repo-cat", "shared": "shared-cat"}
+
+
+class FakeApi:
+    def __init__(self, data=None):
+        self.data, self.sent, self.filters = data or {}, [], []
+
+    def list(self, uri, filter="", select="", expand=""):  # noqa: A002
+        self.filters.append(filter)
+        return self.data.get(uri, [])
+
+    def get(self, path, params=None):
+        return self.data[path]
+
+    def send(self, method, path, body=None):
+        self.sent.append((method, path, body))
+        return {"Moid": "new-moid"}
+
+
+ENTRY = {"hostname": "node1", "ip_config": "static", "ip": "10.0.0.5", "netmask": "255.255.255.0", "gateway": "10.0.0.1",
+         "dns": "10.0.0.53, 10.0.0.54"}
+
+
+class OsInstallTest(unittest.TestCase):
+    def test_versions_are_listed_newest_first_by_number_not_by_text(self):
+        api = FakeApi({"hcl/OperatingSystems": [{"Moid": "a", "Version": "Rocky Linux 9.9"},
+                                                {"Moid": "b", "Version": "Rocky Linux 10.1"},
+                                                {"Moid": "c", "Version": "Rocky Linux 9.10"}]})
+        self.assertEqual([item["version"] for item in oi.versions(api, "vendor")],
+                         ["Rocky Linux 10.1", "Rocky Linux 9.10", "Rocky Linux 9.9"])
+
+    def test_registering_an_image_creates_a_link_or_updates_the_one_with_the_same_name(self):
+        api = FakeApi()
+        result = oi.register_image(api, "repo-cat", "rocky.iso", "Rocky Linux", "Rocky Linux 10.2",
+                                   "https://10.0.0.1/os-images/rocky.iso")
+        method, path, body = api.sent[0]
+        self.assertEqual((method, path, result["created"]), ("POST", "softwarerepository/OperatingSystemFiles", True))
+        self.assertEqual(body["Source"], {"LocationLink": "https://10.0.0.1/os-images/rocky.iso",
+                                          "ObjectType": "softwarerepository.HttpServer"})
+        self.assertEqual(body["Catalog"], {"Moid": "repo-cat", "ObjectType": "softwarerepository.Catalog"})
+        api = FakeApi({"softwarerepository/OperatingSystemFiles": [{"Moid": "old", "Name": "rocky.iso"}]})
+        result = oi.register_image(api, "repo-cat", "rocky.iso", "Rocky Linux", "Rocky Linux 10.2", "https://x/rocky.iso")
+        self.assertEqual((api.sent[0][0], api.sent[0][1], result["created"]),
+                         ("PATCH", "softwarerepository/OperatingSystemFiles/old", False))
+        with self.assertRaises(oi.OsInstallProblem):
+            oi.register_image(FakeApi(), "repo-cat", "x.iso", "Ubuntu", "Ubuntu Server 24.04 LTS", "ftp://x/x.iso")
+
+    def test_saving_an_installation_file_creates_updates_and_never_touches_shared_templates(self):
+        files = {"os/ConfigurationFiles": [
+            {"Moid": "s1", "Name": "Ubuntu2404AutoInstall", "Catalog": {"Moid": "shared-cat"}, "Distributions": []},
+            {"Moid": "o1", "Name": "mine", "Catalog": {"Moid": "os-cat"}, "Distributions": []}]}
+        api = FakeApi(files)
+        self.assertTrue(oi.save_config_file(api, CATALOG, "new", "#cloud-config", ["d1"])["created"])
+        body = api.sent[0][2]
+        self.assertEqual((api.sent[0][:2], body["Catalog"], body["Distributions"]),
+                         (("POST", "os/ConfigurationFiles"), {"Moid": "os-cat", "ObjectType": "os.Catalog"},
+                          [{"Moid": "d1", "ObjectType": "hcl.OperatingSystem"}]))
+        api = FakeApi(files)
+        self.assertFalse(oi.save_config_file(api, CATALOG, "mine", "text", ["d1"])["created"])
+        self.assertEqual(api.sent[0][:2], ("PATCH", "os/ConfigurationFiles/o1"))
+        with self.assertRaisesRegex(oi.OsInstallProblem, "Intersight template"):
+            oi.save_config_file(FakeApi(files), CATALOG, "Ubuntu2404AutoInstall", "text", ["d1"])
+        for name, content, distributions in (("", "x", ["d"]), ("n", " ", ["d"]), ("n", "x", [])):
+            with self.assertRaises(oi.OsInstallProblem):
+                oi.config_file_body("os-cat", name, content, distributions)
+
+    def test_linux_answers_use_a_hashed_password_and_the_static_address(self):
+        answers, extra = oi.answers_for("Rocky Linux", ENTRY, "S3cret-pass")
+        self.assertEqual(extra, {})
+        self.assertTrue(answers["RootPassword"].startswith("$6$"))
+        self.assertIs(answers["IsRootPasswordCrypted"], True)
+        self.assertEqual(answers["IpConfiguration"], {"IpV4Config": {
+            "Gateway": "10.0.0.1", "IpAddress": "10.0.0.5", "Netmask": "255.255.255.0",
+            "ObjectType": "comm.IpV4Interface"}, "ObjectType": "os.Ipv4Configuration"})
+        self.assertEqual((answers["Nameserver"], answers["AlternateNameServers"]), ("10.0.0.53", ["10.0.0.54"]))
+        self.assertEqual((answers["IpConfigType"], answers["Source"]), ("static", "Template"))
+
+    def test_dhcp_needs_no_address_and_static_needs_all_three_values(self):
+        answers, _extra = oi.answers_for("Ubuntu", {"hostname": "n", "ip_config": "DHCP"}, "pw")
+        self.assertEqual((answers["IpConfigType"], answers["IpConfiguration"]),
+                         ("DHCP", {"ObjectType": "os.Ipv4Configuration"}))
+        with self.assertRaisesRegex(oi.OsInstallProblem, "gateway"):
+            oi.answers_for("Ubuntu", {**ENTRY, "gateway": ""}, "pw")
+        with self.assertRaisesRegex(oi.OsInstallProblem, "host name"):
+            oi.answers_for("Ubuntu", {**ENTRY, "hostname": " "}, "pw")
+
+    def test_windows_answers_encode_the_passwords_and_set_the_edition(self):
+        answers, extra = oi.answers_for("Microsoft", {**ENTRY, "edition": "DatacenterCore"}, "Pw1")
+        decoded = base64.b64decode(answers["RootPassword"]).decode("utf-16-le")
+        self.assertEqual(decoded, "Pw1AdministratorPassword")
+        self.assertEqual(base64.b64decode(answers["LogonPassword"]).decode("utf-16-le"), "Pw1Password")
+        self.assertIs(answers["IsRootPasswordCrypted"], False)
+        self.assertEqual(extra["OperatingSystemParameters"], {"Edition": "DatacenterCore",
+                                                              "ObjectType": "os.WindowsParameters"})
+
+    def test_the_install_request_names_the_image_file_server_utility_and_target(self):
+        server = {"id": "srv", "type": "compute.Blade"}
+        drive = {"id": "0", "name": "MStorBootVd", "slot": "MSTOR-RAID"}
+        body = oi.install_body("org", server, "img", "cfg", "scu", "Ubuntu", ENTRY, "pw", oi.drive_target(drive))
+        self.assertEqual(body["Server"], {"Moid": "srv", "ObjectType": "compute.Blade"})
+        self.assertEqual(body["Image"], {"Moid": "img", "ObjectType": "softwarerepository.OperatingSystemFile"})
+        self.assertEqual(body["ConfigurationFile"], {"Moid": "cfg", "ObjectType": "os.ConfigurationFile"})
+        self.assertEqual(body["OsduImage"]["ObjectType"], "firmware.ServerConfigurationUtilityDistributable")
+        self.assertEqual(body["InstallTarget"], {"Id": "0", "Name": "MStorBootVd", "ObjectType": "os.VirtualDrive",
+                                                 "StorageControllerSlotId": "MSTOR-RAID"})
+        self.assertEqual((body["InstallMethod"], body["ObjectType"], body["OverrideSecureBoot"]),
+                         ("vMedia", "os.Install", False))
+        self.assertNotIn("OperatingSystemParameters", body)
+
+    def test_a_template_copy_uses_placeholders_a_saved_file_may_contain(self):
+        template = ('hostname: {{ .answers.Hostname }}\npw: "{{ .answers.RootPassword }}"\n'
+                    '{{if (eq .answers.IpConfigType "static")}}ip: {{IpToCidr .answers.IpV4Config.IpAddress '
+                    '.answers.IpV4Config.Netmask}} gw {{ .answers.IpV4Config.Gateway }}{{end}}'
+                    '{{if (eq .internal.ServerManagementMode "Intersight")}}x{{end}}')
+        copy = oi.custom_copy(template)
+        self.assertNotIn(".answers", copy)
+        self.assertNotIn(".internal", copy)
+        self.assertEqual(oi.placeholders(copy), ["Hostname", "secure.RootPassword", "IpConfigType", "IpAddress", "Netmask",
+                                                 "Gateway", "ServerManagementMode"])
+
+    def test_a_saved_file_gets_its_values_as_additional_parameters(self):
+        server = {"id": "srv", "type": "compute.Blade"}
+        names = ["Hostname", "secure.RootPassword", "IpAddress", "IpVersion", "Custom"]
+        entry = {"hostname": "node1", "IpAddress": "10.0.0.5", "Custom": "value"}
+        body = oi.install_body("org", server, "img", "cfg", "scu", "Rocky Linux", entry, "pw",
+                               {"ObjectType": "os.VirtualDrive"}, file_placeholders=names)
+        self.assertEqual(body["Answers"], {"Source": "Template"})
+        values = {item["Type"]["Name"]: item for item in body["AdditionalParameters"]}
+        self.assertEqual(values[".Hostname"]["Value"], "node1")
+        self.assertEqual(values[".IpVersion"]["Value"], "V4")
+        self.assertEqual(values[".Custom"]["Value"], "value")
+        self.assertTrue(values[".secure.RootPassword"]["Value"].startswith("$6$"))
+        self.assertIs(values[".secure.RootPassword"]["Type"]["Properties"]["Secure"], True)
+        self.assertIs(values[".Hostname"]["Type"]["Properties"]["Secure"], False)
+
+    def test_servers_are_limited_to_the_organization_that_can_use_them(self):
+        api = FakeApi({"compute/PhysicalSummaries": [
+            {"Moid": "b", "Name": "beta", "Model": "M5", "SourceObjectType": "compute.Blade"},
+            {"Moid": "a", "Name": "Alpha", "Model": "M6", "RegisteredDevice": {"Moid": "dev"}}]})
+        found = oi.servers(api, "org-1")
+        self.assertEqual(api.filters[-1], "PermissionResources/any(r:r/Moid eq 'org-1')")
+        self.assertEqual([item["name"] for item in found], ["Alpha", "beta"])
+        self.assertEqual((found[0]["type"], found[0]["device"], found[1]["type"]),
+                         ("compute.RackUnit", "dev", "compute.Blade"))
+        oi.servers(api)
+        self.assertEqual(api.filters[-1], "")
+
+    def test_only_utility_images_that_support_the_server_model_are_offered(self):
+        api = FakeApi({"firmware/ServerConfigurationUtilityDistributables": [
+            {"Moid": "a", "Name": "old.iso", "Version": "6.3(2c)", "SupportedModels": ["UCSB-B200-M5"]},
+            {"Moid": "b", "Name": "x.bin", "Version": "7.1(8)", "SupportedModels": ["UCSX-210C-M6"]}]})
+        self.assertEqual([item["name"] for item in oi.utility_images(api, "UCSB-B200-M5")], ["old.iso"])
+
+    def test_install_status_reads_the_state_and_the_workflow(self):
+        api = FakeApi({"os/Installs/i1": {"OperState": "InProgress", "ErrorMsg": "",
+                                          "WorkflowInfo": {"Status": "RUNNING", "Progress": 40.0}}})
+        self.assertEqual(oi.install_status(api, "i1"), {"moid": "i1", "state": "InProgress", "error": "",
+                                                        "workflow": "RUNNING", "progress": 40.0})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -29,7 +29,7 @@ Intersight GUI under this automation. Nothing is changed in Intersight.
 4. Uncheck what you do not want and select **Import selected**.
 5. Under **Save to the Intersight pages**, choose the page for the pools, policies, profiles, and templates (UCS
    Domains, UCS Servers - X-Series, or UCS Servers - Standalone) and how to save them. Organizations and resource
-   groups always go to System (Orgs).
+   groups always go to System.
    - **Replace the page's default files** puts everything in the page's own files, for example `policies.ezai.yaml`,
      `pools.ezai.yaml`, `templates.ezai.yaml` and `profiles.ezai.yaml` on UCS Domains, and overwrites them. A type
      that the default example does not list still goes to the page's file for its category (on UCS Servers, policies

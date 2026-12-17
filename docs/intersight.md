@@ -38,7 +38,7 @@ pools and many policies differ between UCS domains and servers:
 
 | Folder | WebUI page | Contents |
 |--------|------------|----------|
-| `system/system.ezai.yaml` | System (Orgs) | Organizations and resource groups (saved as `host_vars/intersight/system.ezai.yaml`), deployed from this page only |
+| `system/system.ezai.yaml` | System | Organizations and resource groups (saved as `host_vars/intersight/system.ezai.yaml`), deployed from this page only |
 | `domains/` | UCS Domains | `policies.ezai.yaml` (every domain and chassis policy in one file; remove the ones you do not need), `pools.ezai.yaml` (the Inband / OoBand IP pools the Chassis IMC Access policy uses), templates, and profiles |
 | `servers/x-series/` | UCS Servers | X-Series pools and policies, optional Fibre Channel pools / policies / SAN connectivity, server templates, and blade server profiles |
 | `servers/standalone/` | UCS Servers | Standalone C-Series policies, templates, and profiles |
@@ -48,7 +48,7 @@ Claim Targets claims every target into the `default` organization and resource g
 group always holds every target and is not changed; to separate servers, list them under another resource group in
 `system.ezai.yaml` and point an organization at it.
 
-System (Orgs) accepts a standalone `intersight.system` configuration; it does not require
+System accepts a standalone `intersight.system` configuration; it does not require
 `intersight.configure` or any domain/server pools, policies, templates, or profiles.
 Resource groups are processed before organizations so organization references can resolve.
 
@@ -74,7 +74,7 @@ configuration resources; workflow failures and timeouts still stop the run.
 
 ### API debug logging
 
-On **System (Orgs)**, **UCS Domains**, and **UCS Servers**, use
+On **System**, **UCS Domains**, and **UCS Servers**, use
 **Automation > Intersight troubleshooting > API debug level** before **Validate** or **Deploy**.
 The troubleshooting panel is collapsed by default inside Automation.
 The selection is saved per page and environment; the default is **0 - Off**.
@@ -117,7 +117,7 @@ dictionary checks. HGX BMC credentials retain their separate 12-character GUI mi
 Delete the files you do not deploy (for example the Fibre Channel files or templates); in the WebUI use the delete
 button on the Variables toolbar. `scripts/deploy_ai_pod.py --intersight-scope system` deploys only
 the top-level Intersight files and System-tab uploads; `--intersight-scope domains|servers`
-deploys only the selected folder, including its uploads. Deploy organizations from System (Orgs)
+deploys only the selected folder, including its uploads. Deploy organizations from System
 first. Domain and server deployments use existing organizations without reconciling their system files.
 The CLI's default `--intersight-scope all` still deploys the complete configuration.
 
@@ -144,7 +144,7 @@ python3 scripts/deploy_ai_pod.py --role intersight --intersight-scope domains \
 ```
 
 Omit `--intersight-file` to deploy all files in the selected scope. The selection is
-per run and does not delete or change any variable files. System (Orgs) keeps its
+per run and does not delete or change any variable files. System keeps its
 existing whole-page deployment behavior.
 
 ### PCIe connectivity

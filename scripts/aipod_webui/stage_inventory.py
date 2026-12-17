@@ -141,7 +141,7 @@ FACTORY_PASSWORD_MIN = CIMC_PASSWORD_MIN
 
 
 def organizations(state: dict | None = None) -> list[dict]:
-    """Every target is claimed into the default organization and resource group; the Intersight - System (Orgs)
+    """Every target is claimed into the default organization and resource group; the Intersight - System
     page creates other organizations and moves targets to their resource groups."""
     return [dict(DEFAULT_ORGANIZATION)]
 

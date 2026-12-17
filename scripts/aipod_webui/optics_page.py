@@ -1,4 +1,4 @@
-"""Compute > Intersight > Optics Update: mitigate Cisco Field Notice FN74435 on standalone servers by booting the optics
+"""Additional Tasks > Optics Update: mitigate Cisco Field Notice FN74435 on standalone servers by booting the optics
 firmware ISO. The ISO stages the new module firmware by itself; this page selects the servers, mounts and boots the ISO
 through the CIMC (the Optics Update actions) and tracks which servers are done."""
 
@@ -48,7 +48,7 @@ and the server restarts by itself after 180 seconds unless a key is pressed.
 """
 
 STEPS = """
-1. Upload the firmware ISO on the **File Server** page (**Compute > Intersight** servers download it from this server's
+1. Upload the firmware ISO on the **File Server** page (the servers download it from this server's
    `/os-images/` folder), then select it in **Firmware ISO**.
 2. In **Servers**, leave selected the servers that still need the update. Unselect the ones that are already
    mitigated. The list is the standalone servers on **Claim Targets**.

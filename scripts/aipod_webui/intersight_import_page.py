@@ -1,4 +1,4 @@
-"""Compute > Intersight > Import Configuration: choose organizations and object types, review the schema YAML, then
+"""Additional Tasks > Import Configuration: choose organizations and object types, review the schema YAML, then
 save it as the files of the System, UCS Domains, or UCS Servers page."""
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from .vault import VaultError
 from .yaml_editor import YamlEditor
 
 # Pools, policies, profiles, and templates go to one of these pages; organizations and resource groups always go to
-# System (Orgs).
+# System.
 DESTINATIONS = {page: title for page, title in ii.PAGES.items() if page != "system"}
 MODES = {"replace": "Replace the page's default files", "upload": "Add as uploaded files (keep the default files)"}
 COLUMNS = [
@@ -261,7 +261,7 @@ def import_form(handle) -> None:
         notes = ui.column().classes("w-full gap-1")
 
     with card("Save to the Intersight pages", "Review the generated files, then save them. Organizations and resource "
-                                              "groups go to System (Orgs).", icon="save") as save_body:
+                                              "groups go to System.", icon="save") as save_body:
         with ui.row().classes("w-full items-center gap-3"):
             destination = ui.select(DESTINATIONS, value=state.get("destination") if state.get(
                 "destination") in DESTINATIONS else "domains", label="Pools, policies, profiles, templates to").props(
