@@ -7,6 +7,9 @@ The format is based on Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- The template synchronization after a server (or other) profile deployment waits for the profile to finish validating (ConfigState `Validating`, ControlAction `ConfigDrift`, up to 15 minutes) instead of stopping with "deployment is not complete". A profile that really failed still stops the run immediately.
+
+### Fixed
 - Server profile activation reads each server's activation workflow again before reporting on it. It used the list read before the first server's wait, so every later server reported the old "In Progress" status and slept 120 seconds even though its activation had already finished.
 
 ### Fixed

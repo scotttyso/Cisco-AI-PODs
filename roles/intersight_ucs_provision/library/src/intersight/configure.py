@@ -2896,11 +2896,21 @@ class configure:
                 return profile_api.calls(state | DotMap(
                     method='get_by_moid', pmoid=moid, uri=schema['x-intersight-uri']))
 
-            state = read_profile(state)
-            context = state.results.get('ConfigContext') or {}
-            if (context.get('ControlAction') not in ['No-op', 'No_op']
-                    or self.profiles_deployment_failed(context)):
-                raise RuntimeError(f'Cannot sync profile `{name}`: deployment is not complete: {context}')
+            # Right after a deployment or activation Intersight validates the profile again (ConfigState
+            # Validating, ControlAction ConfigDrift), so wait for it instead of failing on the transient state
+            for attempt in range(30):
+                state = read_profile(state)
+                context = state.results.get('ConfigContext') or {}
+                if self.profiles_deployment_failed(context):
+                    raise RuntimeError(f'Cannot sync profile `{name}`: deployment is not complete: {context}')
+                if context.get('ControlAction') in ['No-op', 'No_op']:
+                    break
+                if attempt == 29:
+                    raise RuntimeError(f'Cannot sync profile `{name}`: deployment is not complete: {context}')
+                pcolor.Cyan(
+                    f'     * Waiting for profile `{name}` to finish validating before the template sync: '
+                    f'{context.get("ConfigState") or "unknown"}/{context.get("ControlAction") or "unknown"}.')
+                time.sleep(30)
             source = (state.results.get('SrcTemplate') or {}).get('Moid')
             if not isinstance(source, str) or not source:
                 raise ValueError(f'Cannot sync profile `{name}`: the configured template is not attached')

@@ -1497,6 +1497,31 @@ def test_template_sync_failure_is_not_reported_as_success(monkeypatch, case):
     assert ("patch" in requests) == (case in ("error", "timeout"))
 
 
+def test_template_sync_waits_while_the_profile_is_validating_after_deployment(monkeypatch):
+    kwargs = configuration(check=False)
+    kwargs.ezdata["intersight.profiles.server"] = {"x-intersight-uri": "server/Profiles"}
+    kwargs.intersight_api[kwargs.org].profiles.server["Profile"].moid = "profile"
+    profile = DotMap(name="Profile", action="Deploy", ucs_server_profile_template="Template")
+    validating = {"ConfigState": "Validating", "ConfigStateSummary": "Validating", "OperState": "Validating",
+                  "ControlAction": "ConfigDrift", "ErrorState": ""}
+    reads = []
+    sleeps = []
+
+    def calls(_self, state):
+        if state.method == "get_by_moid":
+            reads.append(1)
+            context = validating if len(reads) < 3 else {"ControlAction": "No-op", "ConfigState": "Associated"}
+            state.results = DotMap(SrcTemplate={"Moid": "template"}, ConfigContext=context, TemplateSyncStatus="OK")
+        return state
+
+    monkeypatch.setattr(module.configure, "name_prefix_suffix", lambda *_args: ("", ""))
+    monkeypatch.setattr(module.configure, "api_get", lambda _self, _empty, _names, _kind, state: state)
+    monkeypatch.setattr(module.api, "calls", calls)
+    monkeypatch.setattr(module.time, "sleep", sleeps.append)
+    module.configure(category="profiles", type="server").profiles_sync_templates([profile], kwargs)
+    assert len(reads) == 3 and sleeps == [30, 30]
+
+
 @pytest.mark.parametrize("check,attach,action", [(True, True, "Deploy"), (False, False, "Deploy"),
                                                  (False, True, "No-op")])
 def test_template_sync_preserves_check_and_detached_profiles(monkeypatch, check, attach, action):
