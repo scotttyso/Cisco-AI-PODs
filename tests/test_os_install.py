@@ -154,11 +154,38 @@ class OsInstallTest(unittest.TestCase):
         oi.servers(api)
         self.assertEqual(api.filters[-1], "")
 
-    def test_only_utility_images_that_support_the_server_model_are_offered(self):
+    def test_utility_images_are_matched_by_model_or_by_platform_family_for_m6_and_newer(self):
+        self.assertTrue(oi.supports_model("UCSB-B200-M5", ["UCSB-B200-M5", "UCSX-210C-M6"]))
+        self.assertFalse(oi.supports_model("UCSB-B200-M5", ["ucs", "ucsxe"]))  # M5 needs the model named
+        self.assertTrue(oi.supports_model("UCSX-210C-M6", ["ucsxe"]))
+        self.assertFalse(oi.supports_model("UCSX-210C-M6", ["ucs"]))
+        self.assertTrue(oi.supports_model("UCSC-C240-M7SN", ["ucs"]))
+
+    def test_utility_images_are_read_from_the_organization_and_the_shared_catalogs(self):
+        catalog = {**CATALOG, "repository_shared": ["shared-repo"]}
         api = FakeApi({"firmware/ServerConfigurationUtilityDistributables": [
-            {"Moid": "a", "Name": "old.iso", "Version": "6.3(2c)", "SupportedModels": ["UCSB-B200-M5"]},
-            {"Moid": "b", "Name": "x.bin", "Version": "7.1(8)", "SupportedModels": ["UCSX-210C-M6"]}]})
-        self.assertEqual([item["name"] for item in oi.utility_images(api, "UCSB-B200-M5")], ["old.iso"])
+            {"Moid": "a", "Name": "old.iso", "Version": "6.3(2c)", "SupportedModels": ["UCSB-B200-M5"],
+             "Catalog": {"Moid": "repo-cat"}},
+            {"Moid": "b", "Name": "x.bin", "Version": "7.1(8)", "SupportedModels": ["ucsxe"],
+             "Catalog": {"Moid": "shared-repo"}}]})
+        found = oi.utility_images(api, catalog, "UCSB-B200-M5")
+        self.assertEqual([(item["name"], item["own"]) for item in found], [("old.iso", True)])
+        self.assertEqual(api.filters[-1], "Catalog/Moid in ('repo-cat','shared-repo')")
+        self.assertEqual([item["name"] for item in oi.utility_images(api, catalog, "UCSX-210C-M6")], ["x.bin"])
+
+    def test_registering_a_utility_image_needs_a_version_and_models_and_updates_by_name(self):
+        api = FakeApi()
+        oi.register_utility(api, "repo-cat", "scu.iso", "6.3(2c)", ["UCSB-B200-M5"], "https://10.0.0.1/os-images/scu.iso")
+        method, path, body = api.sent[0]
+        self.assertEqual((method, path), ("POST", "firmware/ServerConfigurationUtilityDistributables"))
+        self.assertEqual((body["Vendor"], body["SupportedModels"], body["Version"]), ("Cisco", ["UCSB-B200-M5"], "6.3(2c)"))
+        self.assertEqual(body["Source"]["ObjectType"], "softwarerepository.HttpServer")
+        api = FakeApi({"firmware/ServerConfigurationUtilityDistributables": [{"Moid": "old", "Name": "scu.iso"}]})
+        oi.register_utility(api, "repo-cat", "scu.iso", "6.3(2d)", ["UCSB-B200-M5"], "https://x/scu.iso")
+        self.assertEqual(api.sent[0][:2], ("PATCH", "firmware/ServerConfigurationUtilityDistributables/old"))
+        for version, models in (("", ["m"]), ("1", [])):
+            with self.assertRaises(oi.OsInstallProblem):
+                oi.utility_body("repo-cat", "n", version, models, "https://x/n.iso")
 
     def test_install_status_reads_the_state_and_the_workflow(self):
         api = FakeApi({"os/Installs/i1": {"OperState": "InProgress", "ErrorMsg": "",

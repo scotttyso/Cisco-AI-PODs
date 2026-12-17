@@ -46,7 +46,7 @@ def ref(moid: str, object_type: str) -> dict:
 
 # ------------------------------------------------------------------------------------------------------ catalogs
 
-def catalogs(api, organization: dict) -> dict[str, str]:
+def catalogs(api, organization: dict) -> dict:
     """The organization's operating system catalog (installation files) and software repository catalog (image links)."""
     found = {}
     for key, uri, query in (("os", "os/Catalogs", f"Name eq '{organization['Moid']}'"),
@@ -58,6 +58,8 @@ def catalogs(api, organization: dict) -> dict[str, str]:
         found[key] = rows[0]["Moid"]
     shared = api.list("os/Catalogs", "Name eq 'shared'", select="Moid")
     found["shared"] = shared[0]["Moid"] if shared else ""
+    found["repository_shared"] = [row["Moid"] for row in api.list(
+        "softwarerepository/Catalogs", "Name in ('shared-catalog','system-catalog')", select="Moid")]
     return found
 
 
@@ -223,12 +225,64 @@ def boot_drives(api, device_moid: str) -> list[dict]:
     return drives
 
 
-def utility_images(api, model: str) -> list[dict]:
-    """Server Configuration Utility images that support the server model, newest first."""
-    rows = api.list("firmware/ServerConfigurationUtilityDistributables", select="Name,Version,Moid,SupportedModels")
-    return [{"moid": row["Moid"], "name": row["Name"], "version": row.get("Version")}
+def model_generation(model: str) -> int:
+    match = re.search(r"-M(\d+)", model or "")
+    return int(match.group(1)) if match else 0
+
+
+def supports_model(model: str, supported: list[str]) -> bool:
+    """Whether a utility image lists the server. Intersight's own images name a platform family (``ucs`` / ``ucsxe``)
+    for the M6 and newer servers; images you register name the models."""
+    family = "ucsxe" if (model or "").startswith("UCSX") else "ucs"
+    return model in supported or (model_generation(model) >= 6 and family in supported)
+
+
+def utility_images(api, catalog: dict[str, str], model: str) -> list[dict]:
+    """Server Configuration Utility images in the organization's catalog or Intersight's own that support the model."""
+    moids = [value for value in (catalog["repository"], *catalog.get("repository_shared", [])) if value]
+    rows = api.list("firmware/ServerConfigurationUtilityDistributables",
+                    "Catalog/Moid in (%s)" % ",".join(f"'{moid}'" for moid in moids),
+                    select="Name,Version,Moid,SupportedModels,Catalog")
+    return [{"moid": row["Moid"], "name": row["Name"], "version": row.get("Version"),
+             "own": row["Catalog"]["Moid"] == catalog["repository"], "models": row.get("SupportedModels") or []}
             for row in sorted(rows, key=lambda row: version_key(row.get("Version") or ""), reverse=True)
-            if model in (row.get("SupportedModels") or [])]
+            if supports_model(model, row.get("SupportedModels") or [])]
+
+
+def utility_links(api, catalog_moid: str) -> list[dict]:
+    """The utility images registered in the organization's own catalog."""
+    rows = api.list("firmware/ServerConfigurationUtilityDistributables", f"Catalog/Moid eq '{catalog_moid}'")
+    return [{"moid": row["Moid"], "name": row["Name"], "version": row.get("Version") or "",
+             "models": ", ".join(row.get("SupportedModels") or []),
+             "link": (row.get("Source") or {}).get("LocationLink") or ""} for row in rows]
+
+
+def utility_body(catalog_moid: str, name: str, version: str, models: list[str], url: str) -> dict:
+    if not url.startswith(("https://", "http://")):
+        raise OsInstallProblem("The utility image address must start with https:// or http://")
+    if not (version or "").strip():
+        raise OsInstallProblem("Enter the version of the utility image")
+    if not models:
+        raise OsInstallProblem("Select the server models the utility image supports")
+    return {"Catalog": ref(catalog_moid, "softwarerepository.Catalog"), "Description": "", "Name": name,
+            "ObjectType": "firmware.ServerConfigurationUtilityDistributable",
+            "Source": {"LocationLink": url, "ObjectType": "softwarerepository.HttpServer"},
+            "SupportedModels": sorted(models), "Vendor": "Cisco", "Version": version.strip()}
+
+
+def register_utility(api, catalog_moid: str, name: str, version: str, models: list[str], url: str) -> dict:
+    """Create the utility image link, or update the one with the same name."""
+    body = utility_body(catalog_moid, name, version, models, url)
+    for existing in utility_links(api, catalog_moid):
+        if existing["name"] == name:
+            api.send("PATCH", f"firmware/ServerConfigurationUtilityDistributables/{existing['moid']}",
+                     {key: body[key] for key in ("Source", "SupportedModels", "Version")})
+            return {"moid": existing["moid"], "created": False}
+    return {"moid": api.send("POST", "firmware/ServerConfigurationUtilityDistributables", body)["Moid"], "created": True}
+
+
+def delete_utility(api, moid: str) -> None:
+    api.send("DELETE", f"firmware/ServerConfigurationUtilityDistributables/{moid}")
 
 
 # --------------------------------------------------------------------------------------------------------- install

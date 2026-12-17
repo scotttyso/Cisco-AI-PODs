@@ -55,7 +55,7 @@ def os_form(handle) -> None:
     context = handle.context
     state = handle.state()
     session: dict = {"api": None, "orgs": {}, "org": None, "catalog": {}, "vendors": {}, "versions": [], "images": [],
-                     "files": [], "content": {}, "servers": [], "drives": {}, "utility": {}, "installs": {}}
+                     "files": [], "content": {}, "servers": [], "drives": {}, "utility": {}, "installs": {}, "utility_links": []}
     first_load = {"yes": True}
     entries: dict = dict(state.get("servers") or {})
     common: dict = dict(state.get("common") or {})
@@ -65,6 +65,7 @@ def os_form(handle) -> None:
                            "organization": organization.value or "", "vendor": vendor.value or "",
                            "version": version.value or "", "image_name": image_name.value or "",
                            "image_base_url": (base.value or "").strip(), "source": source.value,
+                           "utility_models": list(utility_models.value or []),
                            "file": file_select.value or "", "servers": entries, "common": common,
                            "chosen": [row["id"] for row in table.selected] if table else []})
 
@@ -124,6 +125,7 @@ def os_form(handle) -> None:
             session["images"] = await call(oi.image_links, session["api"], session["catalog"]["repository"]) or []
             session["files"] = await call(oi.config_files, session["api"], session["catalog"]) or []
         session["servers"] = await call(oi.servers, session["api"], session["org"]["Moid"]) or []
+        await load_utility()
         show_images()
         show_files()
         fill_filters()
@@ -139,6 +141,47 @@ def os_form(handle) -> None:
         version.set_options(options, value=saved or next(iter(options), None))
         editor.language = oi.FILE_LANGUAGE.get(vendor.value, "Shell")
         show_files()
+
+    # ------------------------------------------------------------------ Server Configuration Utility
+    async def load_utility() -> None:
+        session["utility"] = {}
+        session["utility_links"] = (await call(oi.utility_links, session["api"], session["catalog"]["repository"])
+                                    if session["catalog"] else None) or []
+        utility_table.rows = session["utility_links"]
+        utility_table.update()
+        models = sorted({row["model"] for row in session["servers"] if row.get("model")} | set(utility_models.value or []))
+        utility_models.set_options(models)
+
+    def pick_utility() -> None:
+        if utility_file.value:
+            utility_name.set_value(utility_file.value)
+
+    async def register_utility() -> None:
+        if not (utility_file.value and (utility_name.value or "").strip() and (utility_version.value or "").strip()
+                and utility_models.value):
+            message("Choose the file, a name, the version, and the server models it supports.", "warning")
+            return
+        link = build_url(base.value, utility_file.value)
+        if not link:
+            message("Enter the address the servers use to download the image.", "warning")
+            return
+        done = await call(oi.register_utility, api(), session["catalog"]["repository"], utility_name.value.strip(),
+                          utility_version.value.strip(), list(utility_models.value), link)
+        if done:
+            ui.notify(("Registered " if done["created"] else "Updated ") + utility_name.value, type="positive")
+            await load_utility()
+            await servers_changed()
+        persist()
+
+    async def delete_utility() -> None:
+        if not utility_table.selected:
+            message("Select a utility image first.", "warning")
+            return
+        for row in utility_table.selected:
+            await call(oi.delete_utility, api(), row["moid"])
+        utility_table.selected = []
+        await load_utility()
+        await servers_changed()
 
     # ------------------------------------------------------------------ OS image
     def show_images() -> None:
@@ -277,7 +320,7 @@ def os_form(handle) -> None:
             if moid not in session["drives"] and session["api"] is not None and row["device"]:
                 session["drives"][moid] = await call(oi.boot_drives, session["api"], row["device"]) or []
             if row["model"] not in session["utility"] and session["api"] is not None:
-                session["utility"][row["model"]] = await call(oi.utility_images, session["api"], row["model"]) or []
+                session["utility"][row["model"]] = await call(oi.utility_images, session["api"], session["catalog"], row["model"]) or []
         settings.refresh()
         persist()
 
@@ -322,12 +365,14 @@ def os_form(handle) -> None:
                 ui.select(options, value=entry.get("drive") if entry.get("drive") in options else next(iter(options), None),
                           label="Boot drive (erased)", on_change=lambda event, entry=entry: (
                               entry.update(drive=event.value), persist())).props("outlined dense").classes("min-w-64 grow")
-                scu = {item["moid"]: f"{item['name']} {item['version']}" for item in models}
+                scu = {item["moid"]: f"{item['name']} {item['version']}" + (" (mine)" if item["own"] else "") for item in models}
                 ui.select(scu, value=entry.get("utility") if entry.get("utility") in scu else next(iter(scu), None),
                           label="Utility image", on_change=lambda event, entry=entry: (
                               entry.update(utility=event.value), persist())).props("outlined dense").classes("min-w-56")
                 if not options:
                     ui.label("No virtual drive found").classes("text-warning text-xs")
+                if not scu:
+                    ui.label("No utility image supports this model: register one above").classes("text-warning text-xs")
                 entry.setdefault("drive", next(iter(options), None))
                 entry.setdefault("utility", next(iter(scu), None))
 
@@ -445,6 +490,29 @@ def os_form(handle) -> None:
                           rows=[], row_key="moid", selection="single").props("dense flat").classes("w-full")
         ui.label("Select the image link to install, or delete it.").classes("muted text-xs")
         ui.button("Delete selected link", icon="delete", on_click=delete_image).props("flat dense")
+
+    with card("Server Configuration Utility", "The install boots the server into this image first. Intersight's own images "
+                                              "cover M6 and newer servers; register one for older servers or another "
+                                              "version.", icon="memory"):
+        utility_files = sorted((path.name for path in context.media_dir.glob("*")
+                                if path.is_file() and path.suffix.lower() in (".iso", ".bin") and not path.name.startswith(".")),
+                               key=str.casefold) if context.media_dir.is_dir() else []
+        utility_file = ui.select(utility_files, label="Utility image on the File Server", with_input=True).props(
+            "outlined dense").classes("w-full")
+        with ui.row().classes("w-full gap-3 no-wrap"):
+            utility_name = ui.input("Name of the utility image link").props("outlined dense").classes("grow")
+            utility_version = ui.input("Version", placeholder="6.3(2c)").props("outlined dense").classes("min-w-40")
+        utility_models = ui.select(list(state.get("utility_models") or []), value=list(state.get("utility_models") or []),
+                                   label="Server models it supports", multiple=True, with_input=True,
+                                   new_value_mode="add-unique").props("outlined dense use-chips").classes("w-full")
+        utility_file.on_value_change(lambda _event: pick_utility())
+        ui.button("Register utility image", icon="app_registration", on_click=register_utility)
+        utility_table = ui.table(columns=[{"name": "name", "label": "Name", "field": "name", "align": "left"},
+                                          {"name": "version", "label": "Version", "field": "version", "align": "left"},
+                                          {"name": "models", "label": "Models", "field": "models", "align": "left"},
+                                          {"name": "link", "label": "Address", "field": "link", "align": "left"}],
+                                 rows=[], row_key="moid", selection="multiple").props("dense flat").classes("w-full")
+        ui.button("Delete selected", icon="delete", on_click=delete_utility).props("flat dense")
 
     with card("Installation file", "Intersight templates take the standard answers. Save your own file for anything "
                                    "else; its placeholders are filled in below.", icon="description"):
