@@ -7,9 +7,9 @@ from nicegui import run, ui
 
 from . import os_install as oi
 from .custom_pages import card
-from .optics_page import image_files
 from .optics_page import image_url as build_url
 from .panels import CredentialsPanel
+from .yaml_editor import YamlEditor
 from .vault import VaultError
 
 SERVER_COLUMNS = [
@@ -27,8 +27,7 @@ INSTALL_COLUMNS = [
     {"name": "error", "label": "Message", "field": "error", "align": "left"},
 ]
 NETWORK_FIELDS = (("Netmask", "Netmask"), ("Gateway", "Gateway"), ("NameServer", "DNS server"),
-                  ("AlternateNameServer", "Alternate DNS server (optional)"),
-                  ("NetworkDevice", "Network device or MAC address (optional)"))
+                  ("AlternateNameServer", "Alternate DNS server (optional)"))
 KNOWN = {"Hostname", "IpAddress", "IpConfigType", *(name for name, _label in NETWORK_FIELDS), "IpVersion", "IpV6Address",
          "IpV6Prefix", "IpV6Gateway", "secure.RootPassword", "secure.LogonPassword", "MACAddress"}
 TERMINAL = ("CompletedOk", "CompletedError", "Failed")
@@ -55,7 +54,9 @@ def os_form(handle) -> None:
     context = handle.context
     state = handle.state()
     session: dict = {"api": None, "orgs": {}, "org": None, "catalog": {}, "vendors": {}, "versions": [], "images": [],
-                     "files": [], "content": {}, "servers": [], "drives": {}, "utility": {}, "installs": {}, "utility_links": []}
+                     "files": [], "content": {}, "servers": [], "drives": {}, "utility": {}, "installs": {}, "utility_links": [], "editor": None}
+    answers_mode = None
+    bulk = {"ip": "", "device": "", "drive": None, "utility": None}
     first_load = {"yes": True}
     entries: dict = dict(state.get("servers") or {})
     common: dict = dict(state.get("common") or {})
@@ -66,6 +67,7 @@ def os_form(handle) -> None:
                            "version": version.value or "", "image_name": image_name.value or "",
                            "image_base_url": (base.value or "").strip(), "source": source.value,
                            "utility_models": list(utility_models.value or []),
+                           "answers_mode": answers_mode.value if answers_mode else "fields",
                            "file": file_select.value or "", "servers": entries, "common": common,
                            "chosen": [row["id"] for row in table.selected] if table else []})
 
@@ -142,6 +144,21 @@ def os_form(handle) -> None:
         editor.language = oi.FILE_LANGUAGE.get(vendor.value, "Shell")
         show_files()
 
+    # ------------------------------------------------------------------ File Server lists
+    def media_names(suffixes: tuple[str, ...], utility: bool) -> list[str]:
+        """File names on the File Server read now, so a file uploaded after the page opened is offered too."""
+        if not context.media_dir.is_dir():
+            return []
+        names = (path.name for path in context.media_dir.glob("*") if path.is_file() and not path.name.startswith(".")
+                 and path.suffix.lower() in suffixes and oi.is_utility_image(path.name) == utility)
+        return sorted(names, key=str.casefold)
+
+    def refresh_images() -> None:
+        iso.set_options(media_names((".iso",), False), value=iso.value)
+
+    def refresh_utility_files() -> None:
+        utility_file.set_options(media_names((".iso", ".bin"), True), value=utility_file.value)
+
     # ------------------------------------------------------------------ Server Configuration Utility
     async def load_utility() -> None:
         session["utility"] = {}
@@ -153,8 +170,14 @@ def os_form(handle) -> None:
         utility_models.set_options(models)
 
     def pick_utility() -> None:
-        if utility_file.value:
-            utility_name.set_value(utility_file.value)
+        """The name, version, and (when the name says which family) the models come from the file name."""
+        name = utility_file.value
+        if not name:
+            return
+        utility_name.set_value(name)
+        utility_version.set_value(oi.utility_version(name))
+        known = sorted({row["model"] for row in session["servers"] if row.get("model")} | set(utility_models.value or []))
+        utility_models.set_value(oi.default_models(name, known) or list(utility_models.value or []))
 
     async def register_utility() -> None:
         if not (utility_file.value and (utility_name.value or "").strip() and (utility_version.value or "").strip()
@@ -321,11 +344,122 @@ def os_form(handle) -> None:
                 session["drives"][moid] = await call(oi.boot_drives, session["api"], row["device"]) or []
             if row["model"] not in session["utility"] and session["api"] is not None:
                 session["utility"][row["model"]] = await call(oi.utility_images, session["api"], session["catalog"], row["model"]) or []
+        if answers_mode.value == "yaml" and session["editor"] is not None:
+            await apply_answers()
+            session["editor"].set_value(answers_text())
         settings.refresh()
+        persist()
+
+    def answers_text() -> str:
+        """The selected servers' answers as YAML (the password is never included)."""
+        servers = {}
+        for row in table.selected:
+            entry = entries.get(row["id"]) or {}
+            values = {key: value for key, value in entry.items() if key not in ("drive", "utility")}
+            values.setdefault("Hostname", row["name"])
+            models = session["utility"].get(row["model"]) or []
+            values["BootDrive"] = entry.get("drive")
+            values["UtilityImage"] = next((item["name"] for item in models if item["moid"] == entry.get("utility")), None)
+            servers[row["name"]] = values
+        extra = [name for name in file_names() if name not in KNOWN and not name.startswith("secure.")]
+        shared = ("IpConfigType", *(name for name, _label in NETWORK_FIELDS),
+                  *(("Edition", "ProductKey") if vendor.value == "Microsoft" else ()), *extra)
+        return oi.answers_yaml(common, servers, shared, ("Hostname", "IpAddress", "NetworkDevice", "BootDrive", "UtilityImage"))
+
+    async def apply_answers() -> bool:
+        """Read the YAML back into the values the install uses; false (with a message) when it is not usable."""
+        try:
+            new_common, servers = oi.parse_answers(await session["editor"].get_value())
+        except oi.OsInstallProblem as error:
+            message(str(error))
+            return False
+        common.clear()
+        common.update(new_common)
+        rows = {row["name"]: row for row in table.selected}
+        for name in [name for name in servers if name not in rows]:
+            message(f"{name} is not a selected server; its answers are ignored.", "warning")
+        for name, values in servers.items():
+            row = rows.get(name)
+            if row is None:
+                continue
+            entry = entries.setdefault(row["id"], {})
+            values = dict(values)
+            drive, utility = values.pop("BootDrive", None), values.pop("UtilityImage", None)
+            entry.update(values)
+            if drive:
+                entry["drive"] = drive
+            models = session["utility"].get(row["model"]) or []
+            chosen = next((item["moid"] for item in models if item["name"] == utility), None)
+            if chosen:
+                entry["utility"] = chosen
+            elif utility:
+                message(f"{name}: no utility image named {utility} supports this model.", "warning")
+        return True
+
+    async def answers_mode_changed() -> None:
+        if answers_mode.value == "yaml":
+            if session["editor"] is None:
+                with yaml_box:
+                    session["editor"] = YamlEditor(answers_text(), None, height="360px")
+            else:
+                session["editor"].set_value(answers_text())
+            yaml_box.set_visibility(True)
+            fields_box.set_visibility(False)
+        else:
+            if session["editor"] is not None and not await apply_answers():
+                answers_mode.set_value("yaml")
+                return
+            yaml_box.set_visibility(False)
+            fields_box.set_visibility(True)
+            settings.refresh()
         persist()
 
     def file_names() -> list[str]:
         return oi.placeholders(editor.value or "") if source.value == "mine" else []
+
+    def number_servers() -> None:
+        """The first selected server (in table order) gets the starting values and each next one the following values; the
+        boot drive and utility image are chosen by name for every selected server that has them."""
+        chosen = {row["id"] for row in table.selected}
+        ordered = [row for row in table.rows if row["id"] in chosen]
+        if not ordered:
+            message("Select the servers first.", "warning")
+            return
+        ip, device = (bulk["ip"] or "").strip(), (bulk["device"] or "").strip()
+        if not (ip or device or bulk["drive"] or bulk["utility"]):
+            message("Enter a starting IP address or network device, or choose a boot drive or utility image.", "warning")
+            return
+        try:
+            addresses = oi.sequence_ips(ip, len(ordered)) if ip else None
+            devices = oi.sequence_devices(device, len(ordered)) if device else None
+        except oi.OsInstallProblem as error:
+            message(str(error), "warning")
+            return
+        skipped = []
+        for index, row in enumerate(ordered):
+            entry = entries.setdefault(row["id"], {"Hostname": row["name"]})
+            if addresses:
+                entry["IpAddress"] = addresses[index]
+            if devices:
+                entry["NetworkDevice"] = devices[index]
+            if bulk["drive"]:
+                drive = next((item for item in session["drives"].get(row["id"], []) if item["name"] == bulk["drive"]), None)
+                if drive:
+                    entry["drive"] = drive["id"]
+                else:
+                    skipped.append(f"{row['name']} has no boot drive {bulk['drive']}")
+            if bulk["utility"]:
+                image = next((item for item in session["utility"].get(row["model"], [])
+                              if item["name"] == bulk["utility"]), None)
+                if image:
+                    entry["utility"] = image["moid"]
+                else:
+                    skipped.append(f"{row['name']}: {bulk['utility']} does not support {row['model']}")
+        persist()
+        settings.refresh()
+        ui.notify(f"Applied to {len(ordered)} servers", type="positive")
+        if skipped:
+            message("Not applied: " + "; ".join(skipped), "warning")
 
     @ui.refreshable
     def settings() -> None:
@@ -351,6 +485,26 @@ def os_form(handle) -> None:
                 ui.input(name, value=common.get(name) or oi.PLACEHOLDER_DEFAULTS.get(name, ""),
                          on_change=lambda event, name=name: (common.update({name: event.value}), persist())).props(
                     "outlined dense").classes("min-w-60 grow")
+        with ui.row().classes("w-full items-center gap-3"):
+            ui.input("Starting IP address", value=bulk["ip"], placeholder="10.0.0.11",
+                     on_change=lambda event: bulk.update(ip=event.value)).props("outlined dense").classes("min-w-48")
+            ui.input("Starting network device or MAC address", value=bulk["device"], placeholder="00:25:B5:A5:00:01",
+                     on_change=lambda event: bulk.update(device=event.value)).props("outlined dense").classes("min-w-72")
+            drive_names = sorted({item["name"] for row in rows for item in session["drives"].get(row["id"], [])})
+            utility_names = sorted({item["name"] for row in rows for item in session["utility"].get(row["model"], [])})
+            ui.select(drive_names, value=bulk["drive"] if bulk["drive"] in drive_names else None, label="Boot drive for all",
+                      clearable=True, on_change=lambda event: bulk.update(drive=event.value)).props(
+                "outlined dense").classes("min-w-56")
+            ui.select(utility_names, value=bulk["utility"] if bulk["utility"] in utility_names else None,
+                      label="Utility image for all", clearable=True,
+                      on_change=lambda event: bulk.update(utility=event.value)).props("outlined dense").classes("min-w-56")
+            ui.button("Apply to the selected servers", icon="playlist_add_check", on_click=number_servers).props(
+                "outline dense").tooltip("Applies the values above: the first selected server gets the starting values and each following "
+                                         "server the next ones, in the order of the table. A MAC address counts up in "
+                                         "hexadecimal; a name such as eno5 counts up its number.")
+        ui.label("Each server needs an IP address (unless it uses DHCP) and, optionally, the network device or MAC "
+                 "address to configure. The starting values are counted up over the selected servers; the boot drive and "
+                 "utility image are set by name on every selected server that has them.").classes("muted text-xs")
         for row in rows:
             entry = entries.setdefault(row["id"], {"Hostname": row["name"]})
             drives = session["drives"].get(row["id"]) or []
@@ -361,6 +515,9 @@ def os_form(handle) -> None:
                     entry.update(Hostname=event.value), persist())).props("outlined dense").classes("min-w-48")
                 ui.input("IP address", value=entry.get("IpAddress", ""), on_change=lambda event, entry=entry: (
                     entry.update(IpAddress=event.value), persist())).props("outlined dense").classes("min-w-40")
+                ui.input("Network device or MAC address", value=entry.get("NetworkDevice", ""),
+                         on_change=lambda event, entry=entry: (entry.update(NetworkDevice=event.value), persist())).props(
+                    "outlined dense").classes("min-w-56")
                 options = {item["id"]: item["label"] for item in drives}
                 ui.select(options, value=entry.get("drive") if entry.get("drive") in options else next(iter(options), None),
                           label="Boot drive (erased)", on_change=lambda event, entry=entry: (
@@ -407,6 +564,8 @@ def os_form(handle) -> None:
         return requests
 
     async def install() -> None:
+        if answers_mode.value == "yaml" and session["editor"] is not None and not await apply_answers():
+            return
         try:
             requests = build_requests()
         except oi.OsInstallProblem as error:
@@ -471,17 +630,18 @@ def os_form(handle) -> None:
             version = ui.select([], label="Version", with_input=True).props("outlined dense").classes("grow")
             vendor.on_value_change(lambda _event: load_versions())
             version.on_value_change(lambda _event: (show_files(), persist()))
-        files = image_files(context.media_dir)
+        files = media_names((".iso",), False)
         iso = ui.select(files, value=state.get("image_name") if state.get("image_name") in files else None,
                         label="Image on the File Server", with_input=True).props("outlined dense").classes("w-full")
         if not files:
-            ui.label("No .iso file in the File Server folder yet. Upload the OS image on the File Server page.").classes(
-                "text-warning text-sm")
+            ui.label("No OS image (.iso) in the File Server folder yet. Upload it on the File Server page; the list "
+                     "refreshes each time you open it.").classes("text-warning text-sm")
         base = ui.input("Address the servers use to download it", value=state.get("image_base_url") or context.media_url,
                         placeholder="https://<this server>/os-images").props("outlined dense").classes("w-full")
         image_name = ui.input("Name of the OS image link", value=state.get("image_name", "")).props(
             "outlined dense").classes("w-full")
         iso.on_value_change(lambda _event: pick_iso())
+        iso.on("popup-show", lambda _event: refresh_images())
         ui.button("Register image link", icon="app_registration", on_click=register)
         images = ui.table(columns=[{"name": "name", "label": "Name", "field": "name", "align": "left"},
                                    {"name": "vendor", "label": "Vendor", "field": "vendor", "align": "left"},
@@ -494,18 +654,17 @@ def os_form(handle) -> None:
     with card("Server Configuration Utility", "The install boots the server into this image first. Intersight's own images "
                                               "cover M6 and newer servers; register one for older servers or another "
                                               "version.", icon="memory"):
-        utility_files = sorted((path.name for path in context.media_dir.glob("*")
-                                if path.is_file() and path.suffix.lower() in (".iso", ".bin") and not path.name.startswith(".")),
-                               key=str.casefold) if context.media_dir.is_dir() else []
+        utility_files = media_names((".iso", ".bin"), True)
         utility_file = ui.select(utility_files, label="Utility image on the File Server", with_input=True).props(
             "outlined dense").classes("w-full")
         with ui.row().classes("w-full gap-3 no-wrap"):
             utility_name = ui.input("Name of the utility image link").props("outlined dense").classes("grow")
-            utility_version = ui.input("Version", placeholder="6.3(2c)").props("outlined dense").classes("min-w-40")
+            utility_version = ui.input("Version (from the file name)", placeholder="6.3(2c)").props("outlined dense").classes("min-w-40")
         utility_models = ui.select(list(state.get("utility_models") or []), value=list(state.get("utility_models") or []),
                                    label="Server models it supports", multiple=True, with_input=True,
                                    new_value_mode="add-unique").props("outlined dense use-chips").classes("w-full")
         utility_file.on_value_change(lambda _event: pick_utility())
+        utility_file.on("popup-show", lambda _event: refresh_utility_files())
         ui.button("Register utility image", icon="app_registration", on_click=register_utility)
         utility_table = ui.table(columns=[{"name": "name", "label": "Name", "field": "name", "align": "left"},
                                           {"name": "version", "label": "Version", "field": "version", "align": "left"},
@@ -547,9 +706,18 @@ def os_form(handle) -> None:
         for control in (search, model_filter, mode_filter, power_filter):
             control.on_value_change(lambda _event: apply_filter())
         table.on("selection", lambda _event: servers_changed())
-        ui.label("Values shared by all selected servers, then each server's host name, address, boot drive, and the Server "
-                 "Configuration Utility image.").classes("muted text-xs")
-        settings()
+        ui.label("Answers for the installation file: values shared by all selected servers, then each server's host name, "
+                 "address, boot drive, and Server Configuration Utility image.").classes("muted text-xs")
+        answers_mode = ui.radio({"fields": "Input fields", "yaml": "YAML"}, value=state.get("answers_mode") if state.get(
+            "answers_mode") in ("fields", "yaml") else "fields").props("inline")
+        answers_mode.on_value_change(lambda _event: answers_mode_changed())
+        ui.label("YAML is the best choice for many servers or a repeatable build: it can be reviewed and pasted in one "
+                 "piece. Both views edit the same values.").classes("muted text-xs")
+        fields_box = ui.column().classes("w-full gap-3")
+        with fields_box:
+            settings()
+        yaml_box = ui.column().classes("w-full gap-2")
+        yaml_box.set_visibility(False)
         password = ui.input("Root / administrator password", password=True, password_toggle_button=True).props(
             "outlined dense").classes("w-full")
         ui.label("The password is hashed for Linux and ESXi installs and is never stored here.").classes("muted text-xs")
@@ -562,6 +730,8 @@ def os_form(handle) -> None:
         installs.visible = False
         ui.timer(15, poll)
     show_files()
+    if answers_mode.value == "yaml":
+        ui.timer(0, answers_mode_changed, once=True)
 
 
 def credentials(vault) -> tuple[str, str]:

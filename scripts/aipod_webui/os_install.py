@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import base64
 import importlib
+import ipaddress
 import re
+
+import yaml
 
 from .intersight_import import ImportProblem, IntersightApi
 
@@ -249,6 +252,32 @@ def utility_images(api, catalog: dict[str, str], model: str) -> list[dict]:
             if supports_model(model, row.get("SupportedModels") or [])]
 
 
+UTILITY_NAME = re.compile(r"scu", re.IGNORECASE)
+UTILITY_VERSION = re.compile(r"scu-(\d+)\.(\d+)\.([0-9A-Za-z.]+?)(?:\.(?:iso|bin|img))?$", re.IGNORECASE)
+
+
+def is_utility_image(name: str) -> bool:
+    return bool(UTILITY_NAME.search(name or ""))
+
+
+def utility_version(name: str) -> str:
+    """The version Intersight shows for a utility image, from its file name: ``ucs-scu-6.3.2c.iso`` is ``6.3(2c)`` and
+    ``intersight-ucsxe-scu-7.1.8.260100.bin`` is ``7.1(8.260100)``. Empty when the name has no version."""
+    match = UTILITY_VERSION.search(name or "")
+    return f"{match.group(1)}.{match.group(2)}({match.group(3)})" if match else ""
+
+
+def default_models(name: str, known: list[str]) -> list[str]:
+    """The known server models a utility image is for when its name says so (``ucsxe`` is the X-series family, ``ucs``
+    the M6 and newer rack and blade servers); older images name no family and are left to the user."""
+    lowered = (name or "").lower()
+    if "ucsxe" in lowered:
+        return [model for model in known if model.startswith("UCSX")]
+    if "-ucs-" in lowered:
+        return [model for model in known if not model.startswith("UCSX") and model_generation(model) >= 6]
+    return []
+
+
 def utility_links(api, catalog_moid: str) -> list[dict]:
     """The utility images registered in the organization's own catalog."""
     rows = api.list("firmware/ServerConfigurationUtilityDistributables", f"Catalog/Moid eq '{catalog_moid}'")
@@ -283,6 +312,82 @@ def register_utility(api, catalog_moid: str, name: str, version: str, models: li
 
 def delete_utility(api, moid: str) -> None:
     api.send("DELETE", f"firmware/ServerConfigurationUtilityDistributables/{moid}")
+
+
+def sequence_ips(start: str, count: int) -> list[str]:
+    """``count`` consecutive IPv4 addresses from ``start``, for numbering the selected servers from the first one."""
+    try:
+        first = ipaddress.IPv4Address((start or "").strip())
+    except ipaddress.AddressValueError as error:
+        raise OsInstallProblem(f"{start!r} is not an IPv4 address") from error
+    if int(first) + count - 1 > int(ipaddress.IPv4Address("255.255.255.255")):
+        raise OsInstallProblem("The addresses run past the end of the IPv4 range")
+    return [str(ipaddress.IPv4Address(int(first) + index)) for index in range(count)]
+
+
+MAC = re.compile(r"^(?:[0-9A-Fa-f]{2}([:-]))(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2}$|^[0-9A-Fa-f]{12}$")
+
+
+def sequence_devices(start: str, count: int) -> list[str]:
+    """``count`` network devices numbered from ``start``: a MAC address counts up in hexadecimal and keeps its separator and
+    letter case, and a name that ends in a number (eno5) counts up that number."""
+    start = (start or "").strip()
+    if MAC.match(start):
+        digits = re.sub(r"[^0-9A-Fa-f]", "", start)
+        separator = next((char for char in start if char in ":-"), "")
+        upper = not start.islower()
+        first = int(digits, 16)
+        if first + count - 1 >= 1 << 48:
+            raise OsInstallProblem("The MAC addresses run past the end of the address range")
+        result = []
+        for index in range(count):
+            text = f"{first + index:012x}"
+            text = text.upper() if upper else text
+            result.append(separator.join(text[position:position + 2] for position in range(0, 12, 2)))
+        return result
+    match = re.match(r"^(.*?)(\d+)$", start)
+    if not match:
+        raise OsInstallProblem(f"{start!r} is not a MAC address or a name that ends in a number")
+    prefix, number = match.groups()
+    return [f"{prefix}{int(number) + index:0{len(number)}d}" for index in range(count)]
+
+
+# ------------------------------------------------------------------------------------------------------ answers YAML
+
+ANSWERS_HEADER = ("# Values for the installation file. common applies to every server; each server lists its own values.\n"
+                  "# BootDrive is the virtual drive id and UtilityImage the Server Configuration Utility image name.\n"
+                  "# The root / administrator password is entered in the password field and is never saved.\n")
+
+
+def answers_yaml(common: dict, servers: dict[str, dict], common_keys: tuple[str, ...] = (),
+                 server_keys: tuple[str, ...] = ()) -> str:
+    """The answers as YAML: ``common`` and one entry per server name. The listed keys are always shown (empty when
+    unset) so the file says what can be answered."""
+    shared = {key: "" for key in common_keys}
+    shared.update({key: value for key, value in common.items() if value not in (None, "")})
+    body = {"common": shared, "servers": {}}
+    for name, values in servers.items():
+        entry = {key: "" for key in server_keys}
+        entry.update({key: value for key, value in values.items() if value not in (None, "")})
+        body["servers"][name] = entry
+    return ANSWERS_HEADER + yaml.safe_dump(body, sort_keys=False, default_flow_style=False)
+
+
+def parse_answers(text: str) -> tuple[dict, dict[str, dict]]:
+    """(common, servers) from the answers YAML; values are kept as text and empty ones are left out."""
+    try:
+        data = yaml.safe_load(text) or {}
+    except yaml.YAMLError as error:
+        raise OsInstallProblem(f"The answers are not valid YAML: {error}") from error
+    if not isinstance(data, dict) or not set(data) <= {"common", "servers"}:
+        raise OsInstallProblem("The answers need a `common` section and a `servers` section")
+    common, servers = data.get("common") or {}, data.get("servers") or {}
+    if not isinstance(common, dict) or not isinstance(servers, dict) or not all(
+            isinstance(values, dict) for values in servers.values()):
+        raise OsInstallProblem("`common` and each server in `servers` must be a list of name: value pairs")
+    return ({str(key): str(value) for key, value in common.items() if value not in (None, "")},
+            {str(name): {str(key): str(value) for key, value in values.items() if value not in (None, "")}
+             for name, values in servers.items()})
 
 
 # --------------------------------------------------------------------------------------------------------- install

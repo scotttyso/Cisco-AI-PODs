@@ -14,7 +14,9 @@ kickstart, or unattended answer file), and starts and follows the install on eac
    templates in a saved file, so **Copy to my files** renames them for you.
 3. **Server Configuration Utility** is the image the server boots into before the operating system is installed.
    Intersight's own images cover M6 and newer servers. For an older server (for example a B200 M5) or another version,
-   upload the utility ISO to the File Server and register it here with its version and the server models it supports.
+   upload the utility ISO to the File Server and register it here. The list shows only files with scu in the name, and
+   the version is read from the file name (ucs-scu-6.3.2c.iso is 6.3(2c)); choose the server models it supports.
+   File lists are read each time you open them, so a file uploaded after the page opened appears.
 4. **Install** sends one install request per selected server: the image, the installation file, the utility image for
    the server model, the boot drive, and the values you entered. The state and progress of every install are shown on
    the page.
@@ -30,8 +32,11 @@ kickstart, or unattended answer file), and starts and follows the install on eac
 5. Choose the installation file. To change a template, select it, choose **Copy to my files**, edit it, name it, and
    **Save my file**. Upload a file instead to use your own.
 6. Select the servers (the list is the servers the organization can use; filter by model, management mode, or power).
-   Enter the shared network values, then each server's host name and IP address. Confirm the boot drive and the utility
-   image, and enter the root or administrator password.
+   Answer the placeholders of the installation file either in **Input fields** or in **YAML**: shared values (netmask,
+   gateway, DNS) go under common, and each server lists its host name, IP address, BootDrive (virtual drive id) and
+   UtilityImage. YAML is the better choice for many servers or a repeatable build because it can be reviewed and pasted
+   in one piece; both views edit the same values and you can switch at any time. Enter the root or administrator
+   password in its field; it is never put in the YAML or saved.
 7. Select the image link in the OS image table and choose **Install**. Confirm the warning: the boot drive is erased.
 
 ### Guidelines

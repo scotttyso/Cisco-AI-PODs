@@ -173,6 +173,52 @@ class OsInstallTest(unittest.TestCase):
         self.assertEqual(api.filters[-1], "Catalog/Moid in ('repo-cat','shared-repo')")
         self.assertEqual([item["name"] for item in oi.utility_images(api, catalog, "UCSX-210C-M6")], ["x.bin"])
 
+    def test_the_utility_version_and_models_come_from_the_file_name(self):
+        for name, version in (("ucs-scu-6.3.2c.iso", "6.3(2c)"), ("ucs-scu-7.1.7.260200.iso", "7.1(7.260200)"),
+                              ("intersight-ucsxe-scu-7.1.8.260100.bin", "7.1(8.260100)"),
+                              ("Rocky-10.2-x86_64-dvd1.iso", "")):
+            self.assertEqual(oi.utility_version(name), version)
+        self.assertTrue(oi.is_utility_image("ucs-scu-6.3.2c.iso"))
+        self.assertFalse(oi.is_utility_image("Rocky-10.2-x86_64-dvd1.iso"))
+        known = ["UCSB-B200-M5", "UCSX-210C-M6", "UCSC-C240-M7SN"]
+        self.assertEqual(oi.default_models("intersight-ucsxe-scu-7.1.8.260100.bin", known), ["UCSX-210C-M6"])
+        self.assertEqual(oi.default_models("intersight-ucs-scu-7.1.8.260100.bin", known), ["UCSC-C240-M7SN"])
+        self.assertEqual(oi.default_models("ucs-scu-6.3.2c.iso", known), [])
+
+    def test_servers_are_numbered_from_a_starting_address(self):
+        self.assertEqual(oi.sequence_ips("10.0.0.254", 3), ["10.0.0.254", "10.0.0.255", "10.0.1.0"])
+        self.assertEqual(oi.sequence_ips(" 10.1.1.5 ", 1), ["10.1.1.5"])
+        for bad, count in (("10.0.0", 2), ("", 1), ("abc", 1), ("255.255.255.255", 2)):
+            with self.assertRaises(oi.OsInstallProblem):
+                oi.sequence_ips(bad, count)
+
+    def test_network_devices_are_numbered_as_mac_addresses_or_names(self):
+        self.assertEqual(oi.sequence_devices("00:25:B5:A5:00:FE", 3), ["00:25:B5:A5:00:FE", "00:25:B5:A5:00:FF", "00:25:B5:A5:01:00"])
+        self.assertEqual(oi.sequence_devices("aa-bb-cc-dd-ee-0f", 2), ["aa-bb-cc-dd-ee-0f", "aa-bb-cc-dd-ee-10"])
+        self.assertEqual(oi.sequence_devices("0025b5a50001", 2), ["0025b5a50001", "0025b5a50002"])
+        self.assertEqual(oi.sequence_devices("eno5", 3), ["eno5", "eno6", "eno7"])
+        self.assertEqual(oi.sequence_devices("nic09", 2), ["nic09", "nic10"])
+        for bad in ("", "eth", "ff:ff:ff:ff:ff:ff"):
+            with self.assertRaises(oi.OsInstallProblem):
+                oi.sequence_devices(bad, 2)
+
+    def test_the_answers_round_trip_through_yaml_and_bad_yaml_is_reported(self):
+        text = oi.answers_yaml({"Netmask": "255.255.255.0", "Gateway": "", "IpConfigType": "static"},
+                               {"r142c-1-3": {"Hostname": "r142c-1-3", "IpAddress": "10.0.0.5", "BootDrive": "0"}})
+        self.assertIn("never saved", text)
+        self.assertNotIn("Gateway", text)
+        shown = oi.answers_yaml({}, {"n": {"Hostname": "n"}}, ("Netmask",), ("Hostname", "IpAddress"))
+        self.assertIn("Netmask: ''", shown)
+        self.assertIn("IpAddress: ''", shown)
+        self.assertEqual(oi.parse_answers(shown), ({}, {"n": {"Hostname": "n"}}))
+        common, servers = oi.parse_answers(text)
+        self.assertEqual(common, {"Netmask": "255.255.255.0", "IpConfigType": "static"})
+        self.assertEqual(servers["r142c-1-3"], {"Hostname": "r142c-1-3", "IpAddress": "10.0.0.5", "BootDrive": "0"})
+        self.assertEqual(oi.parse_answers(""), ({}, {}))
+        for bad in ("common: [", "- a", "other: 1", "servers: {a: 1}"):
+            with self.assertRaises(oi.OsInstallProblem):
+                oi.parse_answers(bad)
+
     def test_registering_a_utility_image_needs_a_version_and_models_and_updates_by_name(self):
         api = FakeApi()
         oi.register_utility(api, "repo-cat", "scu.iso", "6.3(2c)", ["UCSB-B200-M5"], "https://10.0.0.1/os-images/scu.iso")
