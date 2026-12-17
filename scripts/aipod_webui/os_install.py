@@ -206,12 +206,23 @@ def servers(api, organization_moid: str = "") -> list[dict]:
     query = f"PermissionResources/any(r:r/Moid eq '{organization_moid}')" if organization_moid else ""
     rows = api.list("compute/PhysicalSummaries", query,
                     select="Name,Model,Serial,SourceObjectType,PlatformType,OperPowerState,ManagementMode,Moid,"
-                           "RegisteredDevice")
+                           "RegisteredDevice,KvmIpAddresses,KvmServerStateEnabled")
     return sorted(({"id": row["Moid"], "name": row.get("Name") or row.get("Serial"), "model": row.get("Model"),
                     "serial": row.get("Serial"), "type": row.get("SourceObjectType") or "compute.RackUnit",
                     "power": row.get("OperPowerState"), "mode": row.get("ManagementMode"),
-                    "device": (row.get("RegisteredDevice") or {}).get("Moid", "")} for row in rows),
+                    "device": (row.get("RegisteredDevice") or {}).get("Moid", ""), "kvm": kvm_links(row)} for row in rows),
                   key=lambda row: str(row["name"]).lower())
+
+
+def kvm_links(row: dict) -> list[dict]:
+    """The addresses a server's KVM answers on (out-of-band and in-band), as [{name, url}]. Intersight reports them for
+    rack servers and for blades in a domain alike, so there is no need to know the CIMC address."""
+    links = []
+    for item in row.get("KvmIpAddresses") or []:
+        address = item.get("Address")
+        if address and (row.get("KvmServerStateEnabled") is not False):
+            links.append({"name": item.get("Name") or "KVM", "url": f"https://{address}/"})
+    return links
 
 
 def interfaces(api, server: dict) -> list[dict]:
@@ -266,8 +277,9 @@ def utility_images(api, catalog: dict[str, str], model: str) -> list[dict]:
     moids = [value for value in (catalog["repository"], *catalog.get("repository_shared", [])) if value]
     rows = api.list("firmware/ServerConfigurationUtilityDistributables",
                     "Catalog/Moid in (%s)" % ",".join(f"'{moid}'" for moid in moids),
-                    select="Name,Version,Moid,SupportedModels,Catalog")
+                    select="Name,Version,Moid,SupportedModels,Catalog,Source")
     return [{"moid": row["Moid"], "name": row["Name"], "version": row.get("Version"),
+             "file": ((row.get("Source") or {}).get("LocationLink") or "").rstrip("/").rsplit("/", 1)[-1],
              "own": row["Catalog"]["Moid"] == catalog["repository"], "models": row.get("SupportedModels") or []}
             for row in sorted(rows, key=lambda row: version_key(row.get("Version") or ""), reverse=True)
             if supports_model(model, row.get("SupportedModels") or [])]
@@ -531,8 +543,29 @@ def start_install(api, body: dict) -> str:
     return api.send("POST", "os/Installs", body)["Moid"]
 
 
+WORKFLOW_DONE = ("COMPLETED", "FAILED", "TERMINATED", "CANCELED", "TIMED_OUT")
+
+
 def install_status(api, moid: str) -> dict:
-    row = api.get(f"os/Installs/{moid}", {"$expand": "WorkflowInfo($select=Status,Progress,Name)"})
+    """Where an installation stands. The install object's own state turns CompletedOk as soon as Intersight accepts the
+    request, so the workflow that does the work decides: ``done`` is set once it completed, failed or was stopped, and
+    a failed one carries the reason Intersight gives for the task that failed."""
+    row = api.get(f"os/Installs/{moid}", {"$expand": "WorkflowInfo($select=Status,Progress,Name,Moid,Message)"})
     workflow = row.get("WorkflowInfo") or {}
-    return {"moid": moid, "state": row.get("OperState") or "", "error": row.get("ErrorMsg") or "",
-            "workflow": workflow.get("Status") or "", "progress": workflow.get("Progress")}
+    status = workflow.get("Status") or ""
+    error = row.get("ErrorMsg") or ""
+    if status in ("FAILED", "TERMINATED", "TIMED_OUT") and not error:
+        error = failure_reason(api, workflow)
+    return {"moid": moid, "state": row.get("OperState") or "", "error": error, "workflow": status,
+            "progress": workflow.get("Progress"),
+            "done": status in WORKFLOW_DONE or (not status and (row.get("OperState") or "") in ("CompletedOk", "CompletedError"))}
+
+
+def failure_reason(api, workflow: dict) -> str:
+    if workflow.get("Moid"):
+        for task in api.list("workflow/TaskInfos", f"WorkflowInfo/Moid eq '{workflow['Moid']}' and Status eq 'FAILED'",
+                             select="Name,Status,FailureReason"):
+            if task.get("FailureReason"):
+                return task["FailureReason"].strip()
+    messages = [item.get("Message") for item in workflow.get("Message") or [] if item.get("Message")]
+    return messages[0] if messages else ""

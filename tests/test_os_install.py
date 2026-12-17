@@ -246,11 +246,30 @@ class OsInstallTest(unittest.TestCase):
             with self.assertRaises(oi.OsInstallProblem):
                 oi.utility_body("repo-cat", "n", version, models, "https://x/n.iso")
 
-    def test_install_status_reads_the_state_and_the_workflow(self):
-        api = FakeApi({"os/Installs/i1": {"OperState": "InProgress", "ErrorMsg": "",
+    def test_install_status_follows_the_workflow_not_the_install_object_that_is_accepted_at_once(self):
+        api = FakeApi({"os/Installs/i1": {"OperState": "CompletedOk", "ErrorMsg": "",
                                           "WorkflowInfo": {"Status": "RUNNING", "Progress": 40.0}}})
-        self.assertEqual(oi.install_status(api, "i1"), {"moid": "i1", "state": "InProgress", "error": "",
-                                                        "workflow": "RUNNING", "progress": 40.0})
+        self.assertEqual(oi.install_status(api, "i1"), {"moid": "i1", "state": "CompletedOk", "error": "",
+                                                        "workflow": "RUNNING", "progress": 40.0, "done": False})
+
+    def test_a_failed_install_reports_the_reason_of_the_failed_task(self):
+        workflow = {"Status": "FAILED", "Progress": 22.2, "Moid": "wf"}
+        api = FakeApi({"os/Installs/i1": {"OperState": "CompletedOk", "ErrorMsg": "", "WorkflowInfo": workflow},
+                       "workflow/TaskInfos": [{"Name": "ok", "FailureReason": ""},
+                                              {"Name": "InstallOSIMM", "FailureReason": " SCU compatibility error. "}]})
+        status = oi.install_status(api, "i1")
+        self.assertEqual((status["done"], status["workflow"], status["error"]), (True, "FAILED", "SCU compatibility error."))
+        self.assertIn("WorkflowInfo/Moid eq 'wf'", api.filters[-1])
+
+    def test_servers_carry_the_kvm_addresses_intersight_reports(self):
+        api = FakeApi({"compute/PhysicalSummaries": [
+            {"Moid": "b", "Name": "blade", "KvmServerStateEnabled": True,
+             "KvmIpAddresses": [{"Name": "Outband", "Address": "10.0.0.5"}, {"Name": "Inband", "Address": "10.1.0.5"}]},
+            {"Moid": "r", "Name": "rack", "KvmServerStateEnabled": False, "KvmIpAddresses": [{"Address": "10.0.0.9"}]}]})
+        found = {item["name"]: item["kvm"] for item in oi.servers(api)}
+        self.assertEqual(found["blade"], [{"name": "Outband", "url": "https://10.0.0.5/"},
+                                          {"name": "Inband", "url": "https://10.1.0.5/"}])
+        self.assertEqual(found["rack"], [])
 
 
 if __name__ == "__main__":

@@ -17,9 +17,16 @@ kickstart, or unattended answer file), and starts and follows the install on eac
    upload the utility ISO to the File Server and register it here. The list shows only files with scu in the name, and
    the version is read from the file name (ucs-scu-6.3.2c.iso is 6.3(2c)); choose the server models it supports.
    File lists are read each time you open them, so a file uploaded after the page opened appears.
+   **Supported operating systems** reads the chosen utility ISO and lists, for a server model, the operating systems
+   and versions it can install. The list is per model: an older utility image or an older server can lack an operating
+   system that a newer model has (for example, ucs-scu-7.1.7 lists Rocky Linux for the X210c M6 but not for the B200 M5).
+   Before an install starts, the page checks the OS image against that list and warns when the utility image of a
+   server does not include it; Intersight otherwise fails the install about a quarter of the way in.
 4. **Install** sends one install request per selected server: the image, the installation file, the utility image for
    the server model, the boot drive, and the values you entered. The state and progress of every install are shown on
-   the page.
+   the page. The **KVM** column opens the console of each server (out-of-band and in-band addresses reported by
+   Intersight, so it also works for blades) so the installer can be watched; sign in with a KVM or local user of the
+   server. The status follows the Intersight workflow, and a failed install shows the reason Intersight gives.
 
 ### Steps
 

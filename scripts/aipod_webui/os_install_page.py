@@ -6,6 +6,7 @@ from __future__ import annotations
 from nicegui import run, ui
 
 from . import os_install as oi
+from . import scu_support
 from .custom_pages import card
 from .optics_page import image_url as build_url
 from .panels import CredentialsPanel
@@ -27,16 +28,18 @@ INTERFACE_COLUMNS = [
 ]
 INSTALL_COLUMNS = [
     {"name": "server", "label": "Server", "field": "server", "align": "left"},
-    {"name": "state", "label": "Install", "field": "state", "align": "left"},
-    {"name": "workflow", "label": "Workflow", "field": "workflow", "align": "left"},
+    {"name": "workflow", "label": "Status", "field": "workflow", "align": "left"},
     {"name": "progress", "label": "Progress", "field": "progress", "align": "left"},
-    {"name": "error", "label": "Message", "field": "error", "align": "left"},
+    {"name": "kvm", "label": "KVM", "field": "kvm", "align": "left"},
+    {"name": "error", "label": "Message", "field": "error", "align": "left",
+     "style": "white-space: normal; min-width: 320px"},
 ]
+KVM_LINKS = ('<q-td :props="props"><a v-for="link in props.row.kvm" :key="link.url" :href="link.url" target="_blank" '
+             'rel="noopener" class="q-mr-sm">{{ link.name }}</a><span v-if="!props.row.kvm.length" class="muted">none</span></q-td>')
 NETWORK_FIELDS = (("Netmask", "Netmask"), ("Gateway", "Gateway"), ("NameServer", "DNS server"),
                   ("AlternateNameServer", "Alternate DNS server (optional)"))
 KNOWN = {"Hostname", "IpAddress", "IpConfigType", *(name for name, _label in NETWORK_FIELDS), "IpVersion", "IpV6Address",
          "IpV6Prefix", "IpV6Gateway", "secure.RootPassword", "secure.LogonPassword", "MACAddress"}
-TERMINAL = ("CompletedOk", "CompletedError", "Failed")
 GUIDE = """
 1. **Connect** with an Intersight API key (write access is needed to register images and save installation files).
 2. **OS image**: choose the vendor and version, pick an ISO from the File Server, and register it. Intersight stores the
@@ -205,6 +208,38 @@ def os_form(handle) -> None:
             await load_utility()
             await servers_changed()
         persist()
+
+    def show_supported() -> None:
+        """The operating systems the chosen utility image installs, per server model, read from the image itself."""
+        if not utility_file.value:
+            message("Choose the utility image on the File Server first.", "warning")
+            return
+        try:
+            models = sorted(scu_support.load(context.media_dir / utility_file.value)["models"])
+        except (scu_support.ScuError, OSError, ValueError) as error:
+            message(f"{utility_file.value} cannot be read: {error}", "warning")
+            return
+        selected = [row["model"].upper() for row in table.selected if row.get("model")]
+        with ui.dialog() as dialog, ui.card().classes("dialog-surface").style("width:min(760px,94vw)"):
+            ui.label(f"Operating systems {utility_file.value} installs").classes("text-lg font-medium")
+            chooser = ui.select(models, value=next((item for item in selected if item in models), models[0]),
+                                label="Server model", with_input=True).props("outlined dense").classes("w-full")
+
+            @ui.refreshable
+            def listing() -> None:
+                listed = scu_support.systems(context.media_dir / utility_file.value, chooser.value) or {}
+                ui.table(columns=[{"name": "os", "label": "Operating system", "field": "os", "align": "left"},
+                                  {"name": "versions", "label": "Versions", "field": "versions", "align": "left",
+                                   "style": "white-space: normal"}],
+                         rows=[{"os": scu_support.DISPLAY.get(name, name), "versions": ", ".join(versions)}
+                               for name, versions in sorted(listed.items())],
+                         row_key="os").props("dense flat").classes("w-full")
+
+            listing()
+            chooser.on_value_change(lambda _event: listing.refresh())
+            with ui.row().classes("justify-end w-full"):
+                ui.button("Close", on_click=dialog.close).props("flat")
+        dialog.open()
 
     async def delete_utility() -> None:
         if not utility_table.selected:
@@ -655,6 +690,23 @@ def os_form(handle) -> None:
             requests.append((row, body))
         return requests
 
+    def compatibility(rows: list[dict], image: dict) -> list[str]:
+        """Servers whose utility image does not list the chosen operating system for their model."""
+        problems = []
+        for row in rows:
+            entry = entries.get(row["id"]) or {}
+            chosen = next((item for item in session["utility"].get(row["model"], []) if item["moid"] == entry.get("utility")), None)
+            path = context.media_dir / chosen["file"] if chosen and chosen.get("file") else None
+            if path is None or not path.is_file():
+                continue
+            try:
+                result = scu_support.check(path, row["model"], image.get("vendor") or "", image.get("version") or "")
+            except (scu_support.ScuError, OSError, ValueError):
+                continue
+            if result["state"] == "unsupported":
+                problems.append(f"{row['name']}: {result['message']}")
+        return problems
+
     async def install() -> None:
         if answers_mode.value == "yaml" and session["editor"] is not None and not await apply_answers():
             return
@@ -664,8 +716,14 @@ def os_form(handle) -> None:
             message(str(error), "warning")
             return
         names = ", ".join(row["name"] for row, _body in requests)
+        problems = compatibility([row for row, _body in requests], images.selected[0])
         with ui.dialog() as dialog, ui.card().classes("dialog-surface").style("width:min(640px,94vw)"):
             ui.label("Erase and install").classes("text-lg font-medium")
+            for problem in problems:
+                ui.label(problem).classes("text-negative text-sm")
+            if problems:
+                ui.label("Intersight stops this installation part way through. Choose another OS image or a utility image "
+                         "that lists it.").classes("text-sm")
             ui.label(f"Installs {images.selected[0]['name']} on {names}. The selected boot drive of each server is "
                      "erased and the servers restart. This cannot be undone.").classes("text-sm")
 
@@ -674,13 +732,14 @@ def os_form(handle) -> None:
                 for row, body in requests:
                     moid = await call(oi.start_install, api(), body)
                     if moid:
-                        session["installs"][moid] = {"server": row["name"]}
+                        session["installs"][moid] = {"server": row["name"], "kvm": row.get("kvm") or [], "workflow": "STARTING"}
                         ui.notify(f"Install started on {row['name']}", type="positive")
                 await poll()
 
             with ui.row().classes("justify-end w-full"):
                 ui.button("Cancel", on_click=dialog.close).props("flat")
-                ui.button("Erase and install", icon="warning", on_click=confirmed).props("color=negative")
+                ui.button("Install anyway" if problems else "Erase and install", icon="warning",
+                          on_click=confirmed).props("color=negative")
         dialog.open()
 
     async def poll() -> None:
@@ -688,14 +747,16 @@ def os_form(handle) -> None:
             return
         rows = []
         for moid, info in session["installs"].items():
-            if info.get("state") in TERMINAL:
-                rows.append(info)
-                continue
-            status = await call(oi.install_status, session["api"], moid)
-            if status:
-                info.update(state=status["state"], error=status["error"], workflow=status["workflow"],
-                            progress=f"{status['progress']:.0f}%" if status["progress"] is not None else "")
-            rows.append({"server": info["server"], **info})
+            if not info.get("done"):
+                status = await call(oi.install_status, session["api"], moid)
+                if status:
+                    info.update(error=status["error"], workflow=status["workflow"], done=status["done"],
+                                progress=f"{status['progress']:.0f}%" if status["progress"] is not None else "")
+                    if status["done"]:
+                        ui.notify(f"{info['server']}: {status['workflow'].title() or 'finished'}"
+                                  + (f". {status['error']}" if status["error"] else ""),
+                                  type="negative" if status["workflow"] != "COMPLETED" else "positive", multi_line=True)
+            rows.append(info)
         installs.rows = rows
         installs.visible = bool(rows)
         installs.update()
@@ -757,7 +818,9 @@ def os_form(handle) -> None:
                                    new_value_mode="add-unique").props("outlined dense use-chips").classes("w-full")
         utility_file.on_value_change(lambda _event: pick_utility())
         utility_file.on("popup-show", lambda _event: refresh_utility_files())
-        ui.button("Register utility image", icon="app_registration", on_click=register_utility)
+        with ui.row().classes("gap-2"):
+            ui.button("Register utility image", icon="app_registration", on_click=register_utility)
+            ui.button("Supported operating systems", icon="checklist", on_click=show_supported).props("outline")
         utility_table = ui.table(columns=[{"name": "name", "label": "Name", "field": "name", "align": "left"},
                                           {"name": "version", "label": "Version", "field": "version", "align": "left"},
                                           {"name": "models", "label": "Models", "field": "models", "align": "left"},
@@ -819,6 +882,9 @@ def os_form(handle) -> None:
     with card("Install", "Starts the Intersight OS installation on every selected server.", icon="play_arrow"):
         ui.button("Install", icon="play_arrow", on_click=install).props("color=primary")
         installs = ui.table(columns=INSTALL_COLUMNS, rows=[], row_key="server").props("dense flat").classes("w-full")
+        installs.add_slot("body-cell-kvm", KVM_LINKS)
+        ui.label("KVM opens the server's console on its own address (sign in with a KVM or local user of the server). "
+                 "Use it to watch the installer.").classes("muted text-xs")
         installs.visible = False
         ui.timer(15, poll)
     show_files()
