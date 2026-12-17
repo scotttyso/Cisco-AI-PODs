@@ -1607,8 +1607,7 @@ def dhcp_page(context: UiContext) -> None:
             ui.label("Reservations come from the hostnames, MAC addresses, and IPs on the Initial Inventory page. Edit the "
                      "YAML here for anything else (extra subnets, per-host options); hover a key for help. Generate from "
                      "inventory rebuilds the file and replaces manual edits.").classes("muted text-xs")
-            editor = YamlEditor(vars_file.read_text(encoding="utf-8") if vars_file.is_file() else "", context.schema_uri,
-                                height="420px")
+            editor = YamlEditor(vars_file.read_text(encoding="utf-8") if vars_file.is_file() else "", context.schema_uri)
             editor_problems = ui.column().classes("w-full")
 
     JobConsole(context, "dhcp", dhcp_actions(vars_file, render_file), lambda: context.store.page_state("dhcp"))

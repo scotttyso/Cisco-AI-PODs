@@ -183,7 +183,7 @@ def import_form(handle) -> None:
                     ui.label(problem).classes("muted text-xs")
                 ui.label("Hover for field descriptions, Ctrl+Space for completion. Changes made here are saved.").classes(
                     "muted text-xs")
-                editors[placement.path] = YamlEditor(placement.text, context.schema_uri, height="420px")
+                editors[placement.path] = YamlEditor(placement.text, context.schema_uri)
 
     async def save_files() -> None:
         if not editors:

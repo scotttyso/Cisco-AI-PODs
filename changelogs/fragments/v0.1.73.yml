@@ -1,0 +1,6 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.73 - Automation log and YAML editor windows have the same height
+
+minor_changes:
+  - The automation log window is as tall as the YAML editors (about 23 lines) on every page, and all YAML editors share one height

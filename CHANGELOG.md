@@ -6,6 +6,11 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.1.73] - 2026-12-17
+
+### Changed
+- The automation log window is now as tall as the YAML editors (about 23 lines, 420px) on every page, so more of the run output is visible. All YAML editors share the same height (the workbench editors were 520px).
+
 ## [0.1.72] - 2026-12-16
 
 ### Added

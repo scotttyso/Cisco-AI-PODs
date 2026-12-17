@@ -64,10 +64,14 @@ def validate_yaml(text: str, schema_path: Path | None) -> tuple[object, list[str
     return document, problems
 
 
+# One height for every YAML editor and automation log, so the two panes match on all pages.
+PANE_HEIGHT = "420px"
+
+
 class YamlEditor:
     """A Monaco editor. Values are fetched from the browser on demand."""
 
-    def __init__(self, value: str = "", schema_uri: str | None = None, height: str = "420px", read_only: bool = False):
+    def __init__(self, value: str = "", schema_uri: str | None = None, height: str = PANE_HEIGHT, read_only: bool = False):
         self.id = f"yaml-editor-{uuid4().hex}"
         self.initial = value
         self.element = ui.element("div").props(f'id="{self.id}"').classes("yaml-editor w-full").style(

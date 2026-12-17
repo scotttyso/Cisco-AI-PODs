@@ -23,7 +23,7 @@ from . import seeds, stage_inventory
 from .jobs import Job, JobManager
 from .site_settings import WorkspaceStore
 from .vault import TOP, SecretField, VaultError, VaultStore, sensitive_fields
-from .yaml_editor import YamlEditor, validate_yaml
+from .yaml_editor import PANE_HEIGHT, YamlEditor, validate_yaml
 
 GROUPS = ("Pre-check", "Deploy", "Post-check", "Tools")
 
@@ -438,7 +438,7 @@ class Workbench:
             self.source = ui.label(origin).classes("muted text-xs break-all")
             ui.label("Hover for field descriptions, Ctrl+Space for completion. Validation uses the Cisco AI PODs JSON "
                      "schema, the same as the VS Code Red Hat YAML extension.").classes("muted text-xs")
-            self.editor = YamlEditor(text, context.schema_uri, height="520px")
+            self.editor = YamlEditor(text, context.schema_uri)
             self.problems = ui.column().classes("w-full")
         self.selector.on_value_change(self.change_file)
 
@@ -909,7 +909,7 @@ class JobConsole:
             ui.label(f"Retains the latest {context.jobs.limit} completed runs per page, not 90 days. "
                      "Older logs are deleted as runs finish. Active logs download as snapshots.").classes(
                          "muted text-xs")
-            self.log = ui.log(max_lines=5000).classes("w-full job-log")
+            self.log = ui.log(max_lines=5000).classes("w-full job-log").style(f"height:{PANE_HEIGHT}")
         self.refresh_history()
         history = context.jobs.history(page)
         if history:
