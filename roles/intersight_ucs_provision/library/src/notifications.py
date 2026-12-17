@@ -90,6 +90,14 @@ def begin_loop(ptype1, ptype2):
         f"  Beginning {' '.join(ptype1.split('_')).title()} {ptype2} Deployment.\n")
 
 
+def parent_is_cached(kwargs, category, iresults, parent_match):
+    """True when the parent of a child object (vNIC, VLAN, port, ...) is in the cache, so it can be named."""
+    parent_policy = kwargs.intersight_object_map[iresults.ObjectType].split('.')[0]
+    parent = iresults[parent_match]
+    cache = kwargs.intersight_api.get(kwargs.org, {}).get(category, {}).get(parent_policy, {})
+    return bool(parent) and bool(parent.get('Moid')) and bool(cache.get(parent.Moid))
+
+
 def completed_item(category, ptype, kwargs):  # pylint: disable=too-many-branches,too-many-statements,too-many-locals
     """Print a completion notification for a single API operation."""
     iresults = DotMap(kwargs.api_results)
@@ -102,8 +110,13 @@ def completed_item(category, ptype, kwargs):  # pylint: disable=too-many-branche
         re.IGNORECASE)
     preg = re.compile(
         r'^(Parent|((Eth|Fc)Network|(L|S)anConnectivity|Ldap|Port|Storage)Policy|SwitchClusterProfile(Template))')
-    if any(re.search(preg, i) for i in ikeys):
-        parent_match = next((i for i in ikeys if re.search(preg, i)), None)
+    parent_match = next((i for i in ikeys if re.search(preg, i)), None)
+    if parent_match and re.search(r'Profile$', iresults.ObjectType or '') and 'Name' in ikeys \
+            and not parent_is_cached(kwargs, category, iresults, parent_match):
+        # A profile is not a child of a cached parent even when its response carries a matching key, so
+        # describe it by its own name below instead of printing an empty parent
+        parent_match = None
+    if parent_match:
         psplit = kwargs.intersight_object_map[iresults.ObjectType].split('.')
         if len(psplit) > 2:
             policy_name = psplit[1]
@@ -178,9 +191,11 @@ def completed_item(category, ptype, kwargs):  # pylint: disable=too-many-branche
         name = f"{iresults.UserId} CCO User Authentication"
     elif 'eula' in ptype:
         name = "Account EULA Acceptance"
+    elif 'ScheduledActions' in (kwargs.get('api_body') or {}) and 'Name' in ikeys:
+        name = f"Activating Profile `{iresults.Name}`"
     elif 'Action' in ikeys:
         if iresults.Action == 'Deploy':
-            name = f"Deploy Profile {pmoid}"
+            name = f"Deploy Profile `{iresults.Name}`" if iresults.Name else f"Deploy Profile {pmoid}"
         else:
             name = iresults['Name']
     elif 'ScheduledActions' in ikeys:
