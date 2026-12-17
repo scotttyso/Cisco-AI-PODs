@@ -3107,12 +3107,13 @@ class configure:
                         failed_message(e)
                         deploy_complete = True
                         continue
-                    if retry_count > 0:
-                        kwargs = kwargs | DotMap(
-                            build_skip=True, method='get_by_moid', pmoid=active_result.Moid,
-                            uri='workflow/WorkflowInfos')
-                        kwargs = workflow_api.calls(kwargs)
-                        active_result = kwargs.results
+                    # Always read the workflow again: the list queried above is stale by the time the
+                    # earlier servers finished, so a later server could report old progress and sleep
+                    kwargs = kwargs | DotMap(
+                        build_skip=True, method='get_by_moid', pmoid=active_result.Moid,
+                        uri='workflow/WorkflowInfos')
+                    kwargs = workflow_api.calls(kwargs)
+                    active_result = kwargs.results
                     status = active_result.get('WorkflowStatus')
                     if status == 'Completed':
                         success_message(e)

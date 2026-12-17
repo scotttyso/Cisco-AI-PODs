@@ -1691,10 +1691,13 @@ def test_server_not_activated_runs_activation_before_sync(
     def calls(_self, state):
         if state.method == "patch":
             payloads.append(state.api_body)
+        workflow = DotMap(
+            Moid="workflow", CreateTime="2026-11-12T00:00:00Z",
+            AssociatedObject={"Moid": "profile"}, WorkflowStatus=activation_status)
         if state.method == "get":
-            state.results = [DotMap(
-                Moid="workflow", CreateTime="2026-11-12T00:00:00Z",
-                AssociatedObject={"Moid": "profile"}, WorkflowStatus=activation_status)]
+            state.results = [workflow]
+        elif state.method == "get_by_moid" and state.uri == "workflow/WorkflowInfos":
+            state.results = workflow
         else:
             state.results = DotMap(ConfigContext=context)
         return state
@@ -1777,6 +1780,45 @@ def test_activation_workflow_lookup_and_polling_use_raw_api_results(monkeypatch,
     assert patch.call_count == 1
     assert kwargs.intersight_api.toDict() == cache_before
     assert not kwargs.get("build_skip")
+
+
+def test_activation_rereads_each_server_workflow_instead_of_sleeping_on_a_stale_snapshot(monkeypatch):
+    api_module = importlib.import_module(module.api.__module__)
+    kwargs = configuration(check=False)
+    kwargs.args.debug_level = 0
+    kwargs.args.url = "https://intersight.example.test"
+    kwargs.api_auth = Mock()
+    kwargs.type_dotmap = DotMap
+    kwargs.names = ["One", "Two"]
+    kwargs.uri = "server/Profiles"
+    for name in kwargs.names:
+        kwargs.profile_update[name].pending_changes = "Activate"
+        kwargs.intersight_api[kwargs.org].profiles.server[name] = DotMap(moid=name.lower())
+    stale = [{"ObjectType": "workflow.WorkflowInfo", "Name": "Activate", "Moid": f"wf-{name.lower()}",
+              "CreateTime": "2026-11-12T00:00:00Z", "AssociatedObject": {"Moid": name.lower()},
+              "WorkflowStatus": "InProgress", "Progress": 14.28} for name in kwargs.names]
+    sleeps = []
+
+    def lookup(_self, _empty, _names, _kind, state):
+        state.results = [DotMap(Name=name, ConfigChanges={"PolicyDisruptions": ["reboot"]}) for name in kwargs.names]
+        return state
+
+    def get(url, **_options):
+        if "$count" in url:
+            return Mock(status_code=200, json=lambda: {"Count": 2})
+        if url.endswith("/workflow/WorkflowInfos/wf-one") or url.endswith("/workflow/WorkflowInfos/wf-two"):
+            return Mock(status_code=200, json=lambda: {**stale[0], "WorkflowStatus": "Completed"})
+        return Mock(status_code=200, json=lambda: {"Count": 2, "Results": stale})
+
+    patch = Mock(return_value=Mock(status_code=200, json=lambda: {
+        "ObjectType": "server.Profile", "Name": "One", "Moid": "one"}))
+    monkeypatch.setattr(module.configure, "api_get", lookup)
+    monkeypatch.setattr(api_module.requests, "get", get)
+    monkeypatch.setattr(api_module.requests, "patch", patch)
+    monkeypatch.setattr(api_module.notifications, "completed_item", Mock())
+    monkeypatch.setattr(module.time, "sleep", sleeps.append)
+    module.configure(category="profiles", type="server").profiles_server_activate(kwargs)
+    assert sleeps == [300]  # only the wait after starting the activations, none per server
 
 
 @pytest.mark.parametrize("overrides", [

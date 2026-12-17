@@ -7,6 +7,9 @@ The format is based on Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Server profile activation reads each server's activation workflow again before reporting on it. It used the list read before the first server's wait, so every later server reported the old "In Progress" status and slept 120 seconds even though its activation had already finished.
+
+### Fixed
 - The server profile deployment log no longer prints `Server Profile `DotMap()``: the completion message of a profile response that carries a parent-like key is now written with the profile's own name, and the deploy and activation lines name the profile (`Deploy Profile `name``, `Activating Profile `name``).
 
 ## [0.1.73] - 2026-12-17
