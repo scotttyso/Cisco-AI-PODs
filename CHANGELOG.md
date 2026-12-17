@@ -6,6 +6,9 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- **Compute > Intersight > Optics Update** page for Cisco Field Notice FN74435 (800G OSFP optics firmware). It explains the notice, lets you pick the firmware ISO from the File Server and the standalone servers to mitigate (unselect the ones already done), and runs **Check servers**, **Mount ISO and boot** (CIMC Redfish virtual media over HTTPS, a one-time boot, and a restart) and **Eject ISO and clear boot override**. Each server has an **Open CIMC** link to watch the vKVM, and finished servers are marked complete on the page.
+
 ### Fixed
 - The template synchronization after a server (or other) profile deployment waits for the profile to finish validating (ConfigState `Validating`, ControlAction `ConfigDrift`, up to 15 minutes) instead of stopping with "deployment is not complete". A profile that really failed still stops the run immediately.
 

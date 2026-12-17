@@ -18,7 +18,8 @@ from uuid import uuid4
 import yaml
 from nicegui import run, ui
 
-from . import custom_pages, intersight_import_page, intersight_policies, ocp_access, seeds, stage_inventory
+from . import (custom_pages, intersight_import_page, intersight_policies, ocp_access, optics_page, seeds,
+               stage_inventory)
 from .dhcp_model import build_dhcp_model, default_gateway, host_interfaces, suggest_network
 from .panels import (Action, CredentialsPanel, FileSpec, JobConsole, RunContext, UiContext, Workbench, Workbenches,
                      collapsible,
@@ -869,6 +870,47 @@ def hgx_bmc(apply: bool) -> Callable[[RunContext], list[list[str]]]:
     return build
 
 
+OPTICS_SCRIPT = "06-workload-nodes-ucs/automation/scripts/optics_update.py"
+OPTICS_PASSWORD = secret(stage_inventory.vault_key(stage_inventory.CIMC_PASSWORD_REF), "CIMC password",
+                         min_length=stage_inventory.CIMC_PASSWORD_MIN,
+                         help="The standalone server CIMC password, shared with Claim Targets.")
+
+
+def optics_command(mode: str) -> Callable[[RunContext], list[list[str]]]:
+    def build(rc: RunContext) -> list[list[str]]:
+        servers = [str(item) for item in rc.state.get("servers") or [] if item]
+        if not servers:
+            raise ValueError("Select at least one server in the Servers table")
+        command = script(rc, OPTICS_SCRIPT, mode, "--inventory-dir", str(rc.inventory.parent),
+                         "--status-file", str(optics_page.status_path(rc.ui.output_dir)))
+        for server in servers:
+            command += ["--host", server]
+        if mode != "eject":
+            url = optics_page.image_url(str(rc.state.get("image_base_url") or rc.ui.media_url),
+                                        str(rc.state.get("image") or ""))
+            if not url:
+                raise ValueError("Select the firmware ISO and the address the servers use to download it")
+            command += ["--image-url", url]
+        return [command]
+    return build
+
+
+OPTICS_ACTIONS = (
+    Action("check", "Check servers", "fact_check", optics_command("check"), group="Pre-check",
+           secrets=(OPTICS_PASSWORD.key,), inventory=True, files=False,
+           tooltip="Read each selected CIMC and test that the ISO downloads from this server. Nothing is changed."),
+    Action("mount", "Mount ISO and boot", "play_arrow", optics_command("mount"),
+           secrets=(OPTICS_PASSWORD.key,), inventory=True, files=False,
+           confirm="Mounts the firmware ISO on each selected server, sets a one-time boot from it, and RESTARTS the "
+                   "server (a powered-off server is powered on). Running workloads are interrupted. The ISO then "
+                   "updates the optics by itself."),
+    Action("eject", "Eject ISO and clear boot override", "eject", optics_command("eject"), group="Post-check",
+           secrets=(OPTICS_PASSWORD.key,), inventory=True, files=False,
+           tooltip="Remove the ISO from each selected server and clear the one-time boot override. Run it after the "
+                   "wizard finished."),
+)
+
+
 def intersight_file(path: str, seed: str = "", optional: bool = True, note: str = "") -> FileSpec:
     """``examples/intersight/<path>`` saved as ``host_vars/intersight/<path>``; the label is the path below the page folder."""
     label = path.split("/", 1)[1] + (f" ({note})" if note else "")
@@ -1181,6 +1223,13 @@ SECTIONS = (
                  notes=("Nothing is changed in Intersight. Only attributes defined in the schema are imported, and "
                         "values equal to the schema default are left out. Secrets are never returned by Intersight; "
                         "set them in the vault.",)),
+        PageSpec("intersight-optics", "Optics Update", "cable", "06-workload-nodes-ucs",
+                 "Mitigate Cisco Field Notice FN74435 (800G OSFP optics) on standalone servers by booting the optics "
+                 "firmware ISO through the CIMC.",
+                 secrets=lambda handle: [OPTICS_PASSWORD], form=optics_page.optics_form, actions=OPTICS_ACTIONS,
+                 group="Intersight",
+                 notes=("Only servers on Claim Targets with the UCS server role are listed. The ISO must be uploaded on "
+                        "the File Server page. Mounting restarts the selected servers.",)),
         PageSpec("hgx-nodes", "HGX Servers", "developer_board", "06-workload-nodes-ucs",
                  "HGX/MGX nodes (C845A / C880A / C885A) managed through the BMC Redfish API (not Intersight). Collected MACs pre-fill "
                  "the OpenShift node inventory and the NVIDIA Network Operator rules. The variables set the BMC "
