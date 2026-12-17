@@ -214,6 +214,27 @@ def servers(api, organization_moid: str = "") -> list[dict]:
                   key=lambda row: str(row["name"]).lower())
 
 
+def interfaces(api, server: dict) -> list[dict]:
+    """The network interfaces of a server with their MAC addresses, read from the host Ethernet interfaces Intersight
+    discovered and from the vNICs of the server profile assigned to it (a vNIC that is not deployed yet has no host
+    interface). One row per MAC address."""
+    found: dict[str, dict] = {}
+
+    def add(name: str, mac: str, source: str) -> None:
+        key = (mac or "").upper()
+        if key and key not in found:
+            found[key] = {"server_id": server["id"], "server": server["name"], "name": name or "", "mac": key,
+                          "source": source}
+
+    for row in api.list("adapter/HostEthInterfaces", f"Ancestors/any(t:t/Moid eq '{server['id']}')",
+                        select="Name,MacAddress"):
+        add(row.get("Name"), row.get("MacAddress"), "Host interface")
+    for profile in api.list("server/Profiles", f"AssignedServer/Moid eq '{server['id']}'", select="Name,Moid"):
+        for vnic in api.list("vnic/EthIfs", f"Profile/Moid eq '{profile['Moid']}'", select="Name,MacAddress,Order"):
+            add(vnic.get("Name"), vnic.get("MacAddress"), "Profile vNIC")
+    return sorted(found.values(), key=lambda row: (row["name"].lower(), row["mac"]))
+
+
 def boot_drives(api, device_moid: str) -> list[dict]:
     """Virtual drives of a server (the M.2 boot volume and RAID volumes) that an install can target."""
     controllers = {item["Moid"]: item for item in api.list(

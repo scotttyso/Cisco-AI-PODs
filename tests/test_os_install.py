@@ -202,6 +202,19 @@ class OsInstallTest(unittest.TestCase):
             with self.assertRaises(oi.OsInstallProblem):
                 oi.sequence_devices(bad, 2)
 
+    def test_server_interfaces_combine_host_interfaces_and_profile_vnics_without_duplicates(self):
+        hosts = [{"Name": "eno5", "MacAddress": "00:25:b5:f1:00:16"}, {"Name": "eno6", "MacAddress": "00:25:B5:F1:00:17"}]
+        vnics = [{"Name": "eno5", "MacAddress": "00:25:B5:F1:00:16"}, {"Name": "eno7", "MacAddress": "00:25:B5:F1:00:18"},
+                 {"Name": "none", "MacAddress": ""}]
+        api = FakeApi({"adapter/HostEthInterfaces": hosts, "server/Profiles": [{"Name": "p", "Moid": "prof"}],
+                       "vnic/EthIfs": vnics})
+        found = oi.interfaces(api, {"id": "srv", "name": "r142c-2-1"})
+        self.assertEqual([(row["name"], row["mac"], row["source"]) for row in found], [
+            ("eno5", "00:25:B5:F1:00:16", "Host interface"), ("eno6", "00:25:B5:F1:00:17", "Host interface"),
+            ("eno7", "00:25:B5:F1:00:18", "Profile vNIC")])
+        self.assertIn("Ancestors/any(t:t/Moid eq 'srv')", api.filters[0])
+        self.assertEqual({row["server"] for row in found}, {"r142c-2-1"})
+
     def test_the_answers_round_trip_through_yaml_and_bad_yaml_is_reported(self):
         text = oi.answers_yaml({"Netmask": "255.255.255.0", "Gateway": "", "IpConfigType": "static"},
                                {"r142c-1-3": {"Hostname": "r142c-1-3", "IpAddress": "10.0.0.5", "BootDrive": "0"}})

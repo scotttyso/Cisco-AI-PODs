@@ -36,7 +36,9 @@ kickstart, or unattended answer file), and starts and follows the install on eac
    gateway, DNS) go under common, and each server lists its host name, IP address, BootDrive (virtual drive id) and
    UtilityImage. YAML is the better choice for many servers or a repeatable build because it can be reviewed and pasted
    in one piece; both views edit the same values and you can switch at any time. Enter the root or administrator
-   password in its field; it is never put in the YAML or saved.
+   password in its field; it is never put in the YAML or saved. The **network interfaces** of the selected servers are
+   listed above the server rows (read from Intersight: the host Ethernet interfaces and the vNICs of the assigned server
+   profile); select one interface per server and its MAC address fills the server's network device.
 7. Select the image link in the OS image table and choose **Install**. Confirm the warning: the boot drive is erased.
 
 ### Guidelines

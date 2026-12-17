@@ -19,6 +19,12 @@ SERVER_COLUMNS = [
     {"name": "mode", "label": "Managed by", "field": "mode", "align": "left"},
     {"name": "power", "label": "Power", "field": "power", "align": "left"},
 ]
+INTERFACE_COLUMNS = [
+    {"name": "server", "label": "Server", "field": "server", "align": "left", "sortable": True},
+    {"name": "name", "label": "Interface", "field": "name", "align": "left", "sortable": True},
+    {"name": "mac", "label": "MAC address", "field": "mac", "align": "left"},
+    {"name": "source", "label": "Found in", "field": "source", "align": "left"},
+]
 INSTALL_COLUMNS = [
     {"name": "server", "label": "Server", "field": "server", "align": "left"},
     {"name": "state", "label": "Install", "field": "state", "align": "left"},
@@ -54,9 +60,13 @@ def os_form(handle) -> None:
     context = handle.context
     state = handle.state()
     session: dict = {"api": None, "orgs": {}, "org": None, "catalog": {}, "vendors": {}, "versions": [], "images": [],
-                     "files": [], "content": {}, "servers": [], "drives": {}, "utility": {}, "installs": {}, "utility_links": [], "editor": None}
+                     "files": [], "content": {}, "servers": [], "drives": {}, "utility": {}, "installs": {},
+                     "utility_links": [], "editor": None, "interfaces": {}, "interface_rows": []}
     answers_mode = None
     bulk = {"ip": "", "device": "", "drive": None, "utility": None}
+    device_inputs: dict = {}
+    interface_holder: dict = {}
+    interface_filter = {"text": ""}
     first_load = {"yes": True}
     entries: dict = dict(state.get("servers") or {})
     common: dict = dict(state.get("common") or {})
@@ -342,6 +352,8 @@ def os_form(handle) -> None:
             entries.setdefault(moid, {"Hostname": row["name"]})
             if moid not in session["drives"] and session["api"] is not None and row["device"]:
                 session["drives"][moid] = await call(oi.boot_drives, session["api"], row["device"]) or []
+            if moid not in session["interfaces"] and session["api"] is not None:
+                session["interfaces"][moid] = await call(oi.interfaces, session["api"], row) or []
             if row["model"] not in session["utility"] and session["api"] is not None:
                 session["utility"][row["model"]] = await call(oi.utility_images, session["api"], session["catalog"], row["model"]) or []
         if answers_mode.value == "yaml" and session["editor"] is not None:
@@ -461,6 +473,60 @@ def os_form(handle) -> None:
         if skipped:
             message("Not applied: " + "; ".join(skipped), "warning")
 
+    def set_device(server_id: str, mac: str) -> None:
+        entries.setdefault(server_id, {})["NetworkDevice"] = mac
+        field = device_inputs.get(server_id)
+        if field is not None:
+            field.set_value(mac)
+
+    def interface_selected(event) -> None:
+        """One interface per server: the newly selected row replaces an earlier choice, and its MAC address fills the
+        server's network device."""
+        table_ = event.sender
+        by_server: dict[str, list[dict]] = {}
+        for row in table_.selected:
+            by_server.setdefault(row["server_id"], []).append(row)
+        kept = []
+        for server_id, rows in by_server.items():
+            current = entries.get(server_id, {}).get("NetworkDevice")
+            fresh = [row for row in rows if row["mac"] != current] or rows
+            kept.append(fresh[-1])
+            set_device(server_id, fresh[-1]["mac"])
+        for row in session["interface_rows"]:
+            if row["server_id"] not in by_server and entries.get(row["server_id"], {}).get("NetworkDevice") == row["mac"]:
+                set_device(row["server_id"], "")
+        table_.selected = kept
+        persist()
+
+    def interface_by_name(name: str | None) -> None:
+        """Use the interface with this name (for example eno5) on every selected server that has it."""
+        if not name:
+            return
+        chosen, missing = [], []
+        for server in table.selected:
+            match = next((row for row in session["interface_rows"]
+                          if row["server_id"] == server["id"] and row["name"] == name), None)
+            if match:
+                set_device(server["id"], match["mac"])
+                chosen.append(match)
+            else:
+                missing.append(server["name"])
+        interface_holder["table"].selected = chosen
+        persist()
+        if missing:
+            message(f"No interface named {name} on: {', '.join(missing)}", "warning")
+        else:
+            ui.notify(f"{name} selected on {len(chosen)} servers", type="positive")
+
+    def first_interfaces() -> None:
+        first = {}
+        for row in session["interface_rows"]:
+            first.setdefault(row["server_id"], row)
+        for server_id, row in first.items():
+            set_device(server_id, row["mac"])
+        interface_holder["table"].selected = list(first.values())
+        persist()
+
     @ui.refreshable
     def settings() -> None:
         rows = table.selected if table else []
@@ -505,6 +571,31 @@ def os_form(handle) -> None:
         ui.label("Each server needs an IP address (unless it uses DHCP) and, optionally, the network device or MAC "
                  "address to configure. The starting values are counted up over the selected servers; the boot drive and "
                  "utility image are set by name on every selected server that has them.").classes("muted text-xs")
+        interface_rows = [{**item, "key": f"{item['server_id']}|{item['mac']}"} for row in rows
+                          for item in session["interfaces"].get(row["id"], [])]
+        session["interface_rows"] = interface_rows
+        ui.label("Network interfaces of the selected servers, from Intersight (host interfaces and profile vNICs). Select "
+                 "one per server to use its MAC address as the network device.").classes("muted text-xs")
+        interface_search = ui.input("Filter interfaces", value=interface_filter["text"],
+                                    placeholder="server, interface, or MAC address").props(
+            "outlined dense clearable").classes("w-full")
+        interface_search.on_value_change(lambda event: interface_filter.update(text=event.value or ""))
+        interface_table = ui.table(columns=INTERFACE_COLUMNS, rows=interface_rows, row_key="key", selection="multiple").props(
+            "dense flat").classes("w-full")
+        interface_table.bind_filter_from(interface_search, "value")
+        interface_table.selected = [
+            item for item in interface_rows if (entries.get(item["server_id"]) or {}).get("NetworkDevice") == item["mac"]]
+        interface_table.on("selection", interface_selected)
+        interface_holder["table"] = interface_table
+        if not interface_rows:
+            ui.label("No interfaces found for the selected servers: enter the network device or MAC address by hand."
+                     ).classes("text-warning text-xs")
+        with ui.row().classes("items-center gap-3"):
+            names = sorted({item["name"] for item in interface_rows if item["name"]}, key=str.casefold)
+            ui.select(names, label="Use this interface on every server", clearable=True,
+                      on_change=lambda event: interface_by_name(event.value)).props("outlined dense").classes("min-w-64")
+            ui.button("Use the first interface of each server", icon="done_all", on_click=first_interfaces).props(
+                "outline dense")
         for row in rows:
             entry = entries.setdefault(row["id"], {"Hostname": row["name"]})
             drives = session["drives"].get(row["id"]) or []
@@ -515,8 +606,9 @@ def os_form(handle) -> None:
                     entry.update(Hostname=event.value), persist())).props("outlined dense").classes("min-w-48")
                 ui.input("IP address", value=entry.get("IpAddress", ""), on_change=lambda event, entry=entry: (
                     entry.update(IpAddress=event.value), persist())).props("outlined dense").classes("min-w-40")
-                ui.input("Network device or MAC address", value=entry.get("NetworkDevice", ""),
-                         on_change=lambda event, entry=entry: (entry.update(NetworkDevice=event.value), persist())).props(
+                device_inputs[row["id"]] = ui.input(
+                    "Network device or MAC address", value=entry.get("NetworkDevice", ""),
+                    on_change=lambda event, entry=entry: (entry.update(NetworkDevice=event.value), persist())).props(
                     "outlined dense").classes("min-w-56")
                 options = {item["id"]: item["label"] for item in drives}
                 ui.select(options, value=entry.get("drive") if entry.get("drive") in options else next(iter(options), None),
