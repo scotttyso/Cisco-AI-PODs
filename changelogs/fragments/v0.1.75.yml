@@ -1,0 +1,6 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.75 - Compute sidebar reorganized into Intersight System / Configure and Redfish Managed
+
+minor_changes:
+  - The Compute sidebar has an Intersight System sub-section (Claim Targets and Organizations) and a Configure sub-section (UCS Domains and UCS Servers), and a Redfish Managed section with HGX/MGX Servers
