@@ -6,6 +6,8 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.1.74] - 2026-12-17
+
 ### Changed
 - Import Configuration moved to a new **Additional Tasks** group at the end of the Compute section, together with the new Optics Update and OS Installation pages, and **System (Orgs)** is now called **System**.
 
@@ -16,11 +18,7 @@ The format is based on Keep a Changelog.
 ### Fixed
 - **OS Installation** progress no longer stays at the last percentage after a failure: the status follows the Intersight workflow (the install object itself shows CompletedOk as soon as the request is accepted), stops polling when the workflow finishes, and shows the reason of the failed task.
 - The template synchronization after a server (or other) profile deployment waits for the profile to finish validating (ConfigState `Validating`, ControlAction `ConfigDrift`, up to 15 minutes) instead of stopping with "deployment is not complete". A profile that really failed still stops the run immediately.
-
-### Fixed
 - Server profile activation reads each server's activation workflow again before reporting on it. It used the list read before the first server's wait, so every later server reported the old "In Progress" status and slept 120 seconds even though its activation had already finished.
-
-### Fixed
 - The server profile deployment log no longer prints `Server Profile `DotMap()``: the completion message of a profile response that carries a parent-like key is now written with the profile's own name, and the deploy and activation lines name the profile (`Deploy Profile `name``, `Activating Profile `name``).
 
 ## [0.1.73] - 2026-12-17

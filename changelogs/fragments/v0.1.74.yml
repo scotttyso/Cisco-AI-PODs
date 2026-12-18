@@ -1,0 +1,14 @@
+---
+release_summary: |
+  Cisco AI-PODs v0.1.74 - OS Installation and Optics Update pages, Additional Tasks group, and deployment log fixes
+
+major_changes:
+  - Compute > Additional Tasks > OS Installation installs Linux, VMware ESXi, and Windows on Intersight servers with the Intersight OS installation, with KVM links, interface and MAC selection, and a check of the OS against the utility image's supported list
+  - Compute > Additional Tasks > Optics Update mitigates Cisco Field Notice FN74435 on standalone servers
+
+minor_changes:
+  - Import Configuration, Optics Update and OS Installation are grouped under Additional Tasks in the Compute section, and System (Orgs) is now called System
+
+bugfixes:
+  - OS Installation follows the Intersight workflow status and shows the reason of a failed install
+  - The server profile deployment log no longer prints DotMap(), activation reads each server's workflow, and template synchronization waits for the profile to finish validating
