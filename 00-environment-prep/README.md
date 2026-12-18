@@ -48,7 +48,7 @@ shared by every subsystem; subsystems do not maintain local inventories.
    saved role choices are preserved.
    Standalone Intersight profiles are grouped by server family: C845A uses
    `target_platform: Standalone` and `server_family: UCSC845A`, while ordinary C-Series
-   uses `UCSC2XX/4XX`. C880A, C885A, and any C845A given the HGX/MGX role stay in the separate HGX Servers workflow
+   uses `UCSC2XX/4XX`. C880A, C885A, and any C845A given the HGX/MGX role stay in the separate HGX/MGX Servers workflow
    and are excluded from Intersight claiming, registration inventory, and generated profiles.
    New model-specific groups default to `No-op` without attaching the generic C-Series
    template. Configure their policies or a matching template before deployment;

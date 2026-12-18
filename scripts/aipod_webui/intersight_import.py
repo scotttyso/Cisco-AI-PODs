@@ -980,7 +980,7 @@ def file_name(org: str, category: str) -> str:
 
 # The Intersight pages an import can feed. Each has the example folder its default files come from and the uploads
 # folder (below host_vars) for everything those files have no place for.
-PAGES = {"system": "System", "domains": "UCS Domains", "x-series": "UCS Servers - X-Series",
+PAGES = {"system": "Organizations", "domains": "UCS Domains", "x-series": "UCS Servers - X-Series",
          "standalone": "UCS Servers - Standalone"}
 PAGE_EXAMPLES = {"domains": "domains", "x-series": "servers/x-series", "standalone": "servers/standalone"}
 UPLOADS = {"system": "intersight/system/uploads", "domains": "intersight/domains/uploads",
@@ -1053,7 +1053,7 @@ def place(result: Result, page: str, replace: bool, source: str, route: dict | N
     receive the objects of their types and are replaced (a type with no file of its own goes to the page's file for
     its category); every object goes to one file per organization and category in the page's uploads folder when
     ``replace`` is off or the page has no file for the category. Organizations and resource groups belong to the
-    System page."""
+    Organizations page."""
     route = route or {}
     homes = category_files(route, page)
     configure: dict[str, dict] = {}

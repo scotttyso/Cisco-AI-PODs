@@ -141,8 +141,8 @@ FACTORY_PASSWORD_MIN = CIMC_PASSWORD_MIN
 
 
 def organizations(state: dict | None = None) -> list[dict]:
-    """Every target is claimed into the default organization and resource group; the Intersight - System
-    page creates other organizations and moves targets to their resource groups."""
+    """Every target is claimed into the default organization and resource group; the Intersight - Organizations page
+    creates other organizations and moves targets to their resource groups."""
     return [dict(DEFAULT_ORGANIZATION)]
 
 
@@ -325,7 +325,7 @@ def required_secrets(rows: list[dict], cluster: dict | None = None, fabrics: lis
     claim = [("vault_intersight_api_key_id", "Intersight API key ID"),
              ("vault_intersight_api_private_key", "Intersight API secret key (PEM)")]
     labels = {FI_PASSWORD_REF: "Fabric Interconnect password", CIMC_PASSWORD_REF: "CIMC / BMC password",
-              HGX_PASSWORD_REF: "HGX BMC password (entered on Compute > HGX Servers)"}
+              HGX_PASSWORD_REF: "HGX BMC password (entered on Compute > Redfish Managed > HGX/MGX Servers)"}
     for values in registration_hosts(rows, registration).values():
         reference = values["ucs"]["cimc"]["pass_ref"]
         claim.append((vault_key(reference), labels.get(reference) or f"{values['ucs']['hostname']} password"))

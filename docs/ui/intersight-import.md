@@ -29,7 +29,7 @@ Intersight GUI under this automation. Nothing is changed in Intersight.
 4. Uncheck what you do not want and select **Import selected**.
 5. Under **Save to the Intersight pages**, choose the page for the pools, policies, profiles, and templates (UCS
    Domains, UCS Servers - X-Series, or UCS Servers - Standalone) and how to save them. Organizations and resource
-   groups always go to System.
+   groups always go to Organizations.
    - **Replace the page's default files** puts everything in the page's own files, for example `policies.ezai.yaml`,
      `pools.ezai.yaml`, `templates.ezai.yaml` and `profiles.ezai.yaml` on UCS Domains, and overwrites them. A type
      that the default example does not list still goes to the page's file for its category (on UCS Servers, policies
@@ -40,7 +40,7 @@ Intersight GUI under this automation. Nothing is changed in Intersight.
      per organization and category to the uploads folder.
 6. Review each generated file in its editor. It has the same schema help as the other Intersight pages (hover for
    descriptions, Ctrl+Space for completion), a schema check result, and can be edited before saving.
-7. Select **Save files**, then **Reload** so System, UCS Domains, and UCS Servers show the saved files in their
+7. Select **Save files**, then **Reload** so Organizations, UCS Domains, and UCS Servers show the saved files in their
    Variables lists. They are validated and deployed with that page.
 
 ### Guidelines

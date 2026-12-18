@@ -852,6 +852,21 @@ class UploadTest(unittest.TestCase):
         options.kwargs["on_change"](SimpleNamespace(value=0))
         handle.save_state.assert_called_once_with({"debug_level": 0})
 
+    def test_compute_sidebar_groups_intersight_pages_into_subsections_and_redfish_nodes_apart(self):
+        compute = next(section for section in pages.SECTIONS if section.key == "compute")
+        layout = [(spec.group, spec.subgroup, spec.title) for spec in compute.pages]
+        self.assertEqual(layout[:5], [
+            ("Intersight", "System", "Claim Targets"),
+            ("Intersight", "System", "Organizations"),
+            ("Intersight", "Configure", "UCS Domains"),
+            ("Intersight", "Configure", "UCS Servers"),
+            ("Redfish Managed", "", "HGX/MGX Servers")])
+        self.assertEqual({spec.group for spec in compute.pages[5:]}, {"Additional Tasks"})
+        # Pages of one group and subgroup are next to each other, or the sidebar would repeat the headers.
+        headers = [(group, subgroup) for index, (group, subgroup, _title) in enumerate(layout)
+                   if index == 0 or (group, subgroup) != layout[index - 1][:2]]
+        self.assertEqual(len(headers), len(set(headers)))
+
     def test_intersight_troubleshooting_is_collapsed_inside_automation(self):
         from types import SimpleNamespace
         specs = {spec.key: spec for section in pages.SECTIONS for spec in section.pages}

@@ -69,9 +69,9 @@ python3 automation/scripts/configure_hgx_bmc.py --vars hgx.ezai.yaml --apply    
 ```
 
 Passwords are read from the environment variable named by `password_ref`
-(default `HGX_BMC_PASSWORD`). In the web UI (**Compute > HGX Servers**) the
+(default `HGX_BMC_PASSWORD`). In the web UI (**Compute > Redfish Managed > HGX/MGX Servers**) the
 file is pre-filled from Initial Inventory shared services and the HGX rows on
-Claim Targets, and the HGX BMC password is entered on the HGX Servers page
+Claim Targets, and the HGX BMC password is entered on the HGX/MGX Servers page
 (the C880A cannot be claimed, so it does not depend on Claim Targets). The same
 password is used to claim C845A nodes and to collect MACs over Redfish.
 

@@ -96,6 +96,8 @@ class PageSpec:
     on_save: Callable[["PageHandle", str, str], None] | None = None
     notes: tuple[str, ...] = ()
     group: str = ""
+    # A second level under ``group`` in the sidebar (for example Intersight > Configure); not part of the page title.
+    subgroup: str = ""
     # The page form renders its own credential inputs; the page panel only tracks what actions need.
     inline_secrets: bool = False
     # Secret key -> where it is entered (another page or a form card); still checked before runs.
@@ -751,7 +753,7 @@ REGISTRATION_ACTIONS = (
                                 "Connections to the old DHCP address drop."),
     Action("claim", "Claim into Intersight", "app_registration", claim, secrets=("*",), inventory=True, files=False,
            confirm="Claims every target into the Intersight account, in the default organization and resource "
-                   "group. Use Intersight - System to move them."),
+                   "group. Use Intersight - Organizations to move them."),
     check_action("registration-post", "Device reachability", *seeds.REGISTRATION_ROLES, group="Post-check"),
 )
 
@@ -830,7 +832,7 @@ def intersight_actions(scope: str, label: str) -> tuple[Action, ...]:
                confirm=f"Creates or updates pools, policies, templates, and profiles from this page's {label} files "
                f"(host_vars/intersight/{scope}/), then deploys the profiles. "
                "Pending server changes may be activated and require a reboot. "
-               "Organizations and resource groups are not changed; deploy them from System first."),
+               "Organizations and resource groups are not changed; deploy them from Organizations first."),
         DOMAIN_CONNECTIVITY if scope == "domains" else INTERSIGHT_MACS,
     ) + ((RECOMMENDED_FIRMWARE,) if scope == "servers" else ())
 
@@ -989,7 +991,7 @@ def ocp_cluster_secrets(handle: PageHandle) -> list[SecretField]:
 
     The install itself does not use the Compute-page credentials; only the Collect MACs tools do, and they check the
     ones they need. They are listed for reference and never block Validate, Prepare, or Install."""
-    reference = (linked(hgx_secrets(handle, only_used=True), "Compute - HGX Servers")
+    reference = (linked(hgx_secrets(handle, only_used=True), "Compute - HGX/MGX Servers")
                  + linked(registration_secrets(handle), "Compute - Intersight - Claim Targets"))
     return model_secrets(handle) + [dataclasses.replace(item, optional=True) for item in reference]
 
@@ -1149,8 +1151,8 @@ SECTIONS = (
                  "Claim Fabric Interconnects, X-Direct domains, and standalone servers into Intersight and move "
                  "CIMC / BMC addresses from DHCP to static. Targets start from the initial inventory.",
                  actions=REGISTRATION_ACTIONS, secrets=registration_secrets, form=custom_pages.registration_form,
-                 group="Intersight", inline_secrets=True),
-        PageSpec("intersight-system", "System", "account_tree", "06-workload-nodes-ucs",
+                 group="Intersight", subgroup="System", inline_secrets=True),
+        PageSpec("intersight-system", "Organizations", "account_tree", "06-workload-nodes-ucs",
                  "Intersight organizations and resource groups. Claimed targets start in the default organization / "
                  "resource group; move them to another resource group here and add organizations that share it.",
                  files=(FileSpec("examples/intersight/system/system.ezai.yaml", "intersight/system.ezai.yaml", "system",
@@ -1165,7 +1167,7 @@ SECTIONS = (
                         "deploying system configuration.",
                         "Use the upload button in Variables to add your own YAML files (listed as uploads/...); they are "
                         "deployed with system.ezai.yaml from this page only."),
-                 group="Intersight"),
+                 group="Intersight", subgroup="System"),
         PageSpec("intersight-domains", "UCS Domains", "view_module", "06-workload-nodes-ucs",
                  "UCS domain and chassis policies, templates, and profiles for X-Direct and Fabric Interconnect "
                  "domains. Profile names come from the inventory hostnames. X-Series blade server profiles are on the "
@@ -1178,12 +1180,12 @@ SECTIONS = (
                  automation_form=intersight_debug_form,
                  secrets_header=custom_pages.policy_secrets_selector, hidden_secrets=INTERSIGHT_HIDDEN,
                  upload_dirs=("intersight/domains/uploads",),
-                 notes=("Deploy and Validate use only this page's files. Deploy organizations separately from System "
+                 notes=("Deploy and Validate use only this page's files. Deploy organizations separately from Organizations "
                         "(Orgs) first. policies.ezai.yaml holds every domain and chassis policy; remove the ones you do not "
                         "need. Files marked \"optional, not deployed\" are left out until saved; use the delete button "
                         "to remove a saved optional file.",
                         "Use the upload button in Variables to add your own YAML files (listed as uploads/...); they "
-                        "are deployed with this page's files.",), group="Intersight"),
+                        "are deployed with this page's files.",), group="Intersight", subgroup="Configure"),
         PageSpec("intersight-servers", "UCS Servers", "dns", "06-workload-nodes-ucs",
                  "Server pools, policies, templates, and profiles for X-Series blades and standalone C-Series 2XX / "
                  "8XX servers. Profile names come from inventory hostnames.",
@@ -1209,13 +1211,13 @@ SECTIONS = (
                  automation_form=intersight_debug_form,
                  secrets_header=custom_pages.policy_secrets_selector, hidden_secrets=INTERSIGHT_HIDDEN,
                  upload_dirs=("intersight/servers/x-series/uploads", "intersight/servers/standalone/uploads"),
-                 notes=("Deploy and Validate use only this page's files. Deploy organizations separately from System "
+                 notes=("Deploy and Validate use only this page's files. Deploy organizations separately from Organizations "
                         "(Orgs) first. Pools are X-Series only. Save only the server types you deploy; files marked "
                         "\"optional, not deployed\" are left out, and the delete button removes a saved optional "
                         "file.",
                         "Use the upload button in each Variables section to add your own YAML files (listed as "
-                        "uploads/...); they are deployed with this page's files.",), group="Intersight"),
-        PageSpec("hgx-nodes", "HGX Servers", "developer_board", "06-workload-nodes-ucs",
+                        "uploads/...); they are deployed with this page's files.",), group="Intersight", subgroup="Configure"),
+        PageSpec("hgx-nodes", "HGX/MGX Servers", "developer_board", "06-workload-nodes-ucs",
                  "HGX/MGX nodes (C845A / C880A / C885A) managed through the BMC Redfish API (not Intersight). Collected MACs pre-fill "
                  "the OpenShift node inventory and the NVIDIA Network Operator rules. The variables set the BMC "
                  "host name, DNS, NTP, and time-zone offset.",
@@ -1238,7 +1240,8 @@ SECTIONS = (
                  secrets=hgx_secrets, form=custom_pages.macs_summary, upload_dirs=(HGX_UPLOADS,),
                  notes=("The HGX BMC password is entered here. HGX/MGX nodes are excluded from Intersight claiming. Hosts "
                         "and their addresses come from the HGX rows on Claim Targets; a target with overridden "
-                        "credentials there gets its own password field below.", UPLOAD_NOTE)),
+                        "credentials there gets its own password field below.", UPLOAD_NOTE),
+                 group="Redfish Managed"),
         PageSpec("intersight-import", "Import Configuration", "cloud_download", "06-workload-nodes-ucs",
                  "Read pools, policies, profiles, and templates from Intersight and write them as YAML files that "
                  "follow the Cisco AI PODs schema.",

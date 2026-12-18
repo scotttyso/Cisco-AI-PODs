@@ -104,6 +104,8 @@ body {font-family:'Public Sans',sans-serif;background:var(--workspace);color:var
  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .nav-page .q-btn__content {flex-wrap:nowrap;}
 .nav-page.nav-grouped {padding-left:42px;}
+.nav-page.nav-subgrouped {padding-left:56px;}
+.nav-subgroup {font-size:12px;font-weight:600;color:var(--ink);padding:6px 12px 0 42px;}
 .nav-group {font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;
  padding:10px 12px 2px 28px;}
 .nav-page:hover {background:var(--subtle);}
@@ -990,14 +992,19 @@ def workspace_page():
         ui.label("Deployment workflow").classes("nav-heading")
         for section in pages.SECTIONS:
             with ui.expansion(section.title, icon=section.icon, value=section.key == section_of[start_page]).classes("w-full nav-section"):
-                group = ""
+                group = subgroup = ""
                 for spec in section.pages:
                     if spec.group != group:
-                        group = spec.group
+                        group, subgroup = spec.group, ""
                         if group:
                             ui.label(group).classes("nav-group")
+                    if spec.subgroup != subgroup:
+                        subgroup = spec.subgroup
+                        if subgroup:
+                            ui.label(subgroup).classes("nav-subgroup")
                     nav_buttons[spec.key] = ui.button(spec.title, on_click=lambda key=spec.key: show_page(key)).props(
-                        "flat align=left no-caps").classes("nav-page" + (" nav-grouped" if spec.group else ""))
+                        "flat align=left no-caps").classes("nav-page" + (" nav-grouped" if spec.group else "")
+                                                           + (" nav-subgrouped" if spec.subgroup else ""))
         ui.space()
         ui.label("Cisco AI PODs").classes("muted text-xs p-3")
     with ui.header().classes("topbar"):

@@ -1,5 +1,5 @@
 """Additional Tasks > Import Configuration: choose organizations and object types, review the schema YAML, then
-save it as the files of the System, UCS Domains, or UCS Servers page."""
+save it as the files of the Organizations, UCS Domains, or UCS Servers page."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from .vault import VaultError
 from .yaml_editor import YamlEditor
 
 # Pools, policies, profiles, and templates go to one of these pages; organizations and resource groups always go to
-# System.
+# Organizations.
 DESTINATIONS = {page: title for page, title in ii.PAGES.items() if page != "system"}
 MODES = {"replace": "Replace the page's default files", "upload": "Add as uploaded files (keep the default files)"}
 COLUMNS = [
@@ -212,7 +212,7 @@ def import_form(handle) -> None:
                 for path in deleted:
                     ui.label(path).classes("muted text-xs break-all")
             ui.button("Reload to see them on the pages", icon="refresh", on_click=ui.navigate.reload).props("outline")
-        ui.notify(f"Saved {len(texts)} file(s). Reload the page to see them on System, UCS Domains, and UCS Servers.",
+        ui.notify(f"Saved {len(texts)} file(s). Reload the page to see them on Organizations, UCS Domains, and UCS Servers.",
                   type="positive", multi_line=True)
 
     # ------------------------------------------------------------------ account
@@ -261,7 +261,7 @@ def import_form(handle) -> None:
         notes = ui.column().classes("w-full gap-1")
 
     with card("Save to the Intersight pages", "Review the generated files, then save them. Organizations and resource "
-                                              "groups go to System.", icon="save") as save_body:
+                                              "groups go to Organizations.", icon="save") as save_body:
         with ui.row().classes("w-full items-center gap-3"):
             destination = ui.select(DESTINATIONS, value=state.get("destination") if state.get(
                 "destination") in DESTINATIONS else "domains", label="Pools, policies, profiles, templates to").props(

@@ -350,7 +350,7 @@ def registration_form(handle) -> None:
         CredentialsPanel(context, lambda: [INTERSIGHT_KEY_ID, INTERSIGHT_SECRET_KEY], title="API key", embedded=True,
                          on_change=handle.refresh_credentials)
         ui.label("Targets are claimed into the default organization and resource group. Create other "
-                 "organizations and move targets to their resource groups on Intersight - System.").classes(
+                 "organizations and move targets to their resource groups on Intersight - Organizations.").classes(
             "muted text-xs")
 
     # ------------------------------------------------------------------ credentials

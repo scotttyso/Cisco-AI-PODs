@@ -38,7 +38,7 @@ pools and many policies differ between UCS domains and servers:
 
 | Folder | WebUI page | Contents |
 |--------|------------|----------|
-| `system/system.ezai.yaml` | System | Organizations and resource groups (saved as `host_vars/intersight/system.ezai.yaml`), deployed from this page only |
+| `system/system.ezai.yaml` | Organizations | Organizations and resource groups (saved as `host_vars/intersight/system.ezai.yaml`), deployed from this page only |
 | `domains/` | UCS Domains | `policies.ezai.yaml` (every domain and chassis policy in one file; remove the ones you do not need), `pools.ezai.yaml` (the Inband / OoBand IP pools the Chassis IMC Access policy uses), templates, and profiles |
 | `servers/x-series/` | UCS Servers | X-Series pools and policies, optional Fibre Channel pools / policies / SAN connectivity, server templates, and blade server profiles |
 | `servers/standalone/` | UCS Servers | Standalone C-Series policies, templates, and profiles |
@@ -74,7 +74,7 @@ configuration resources; workflow failures and timeouts still stop the run.
 
 ### API debug logging
 
-On **System**, **UCS Domains**, and **UCS Servers**, use
+On **Organizations**, **UCS Domains**, and **UCS Servers**, use
 **Automation > Intersight troubleshooting > API debug level** before **Validate** or **Deploy**.
 The troubleshooting panel is collapsed by default inside Automation.
 The selection is saved per page and environment; the default is **0 - Off**.

@@ -6,6 +6,9 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+### Changed
+- The Compute sidebar is reorganized: **Intersight** has a **System** sub-section (Claim Targets and **Organizations**, the former System page) and a **Configure** sub-section (UCS Domains and UCS Servers); a new **Redfish Managed** section holds **HGX/MGX Servers** (formerly HGX Servers). Page keys and saved files are unchanged.
+
 ## [0.1.74] - 2026-12-17
 
 ### Changed
